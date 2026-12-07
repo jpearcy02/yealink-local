@@ -9,6 +9,9 @@ Steps (docs/hardware-notes.md):
    on-phone "Allow Remote Control?" prompt, and keys are silently ignored
    until it is accepted. We toggle DND and read it back to prove control.
 3. ``push``: opt in to auto-provisioning the phone's Action URLs.
+
+``reconfigure`` changes the address / login / API of an existing phone;
+``reauth`` handles a changed password.
 """
 
 from __future__ import annotations
@@ -184,6 +187,50 @@ class YealinkConfigFlow(ConfigFlow, domain=DOMAIN):
             description_placeholders={"model": det.model or "phone",
                                       "firmware": det.firmware or "?"},
         )
+
+    # ------------------------------------------------------------------
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None
+                                     ) -> ConfigFlowResult:
+        """Change address / login / API of an existing phone in place."""
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            host = user_input[CONF_HOST].strip()
+            user_input[CONF_HOST] = host
+            if not user_input.get(CONF_PASSWORD):
+                user_input[CONF_PASSWORD] = entry.data[CONF_PASSWORD]  # keep current
+            for other in self._async_current_entries(include_ignore=False):
+                if other.entry_id != entry.entry_id and other.data.get(CONF_HOST) == host:
+                    return self.async_abort(reason="already_configured")
+            client = create_client(self.hass, user_input)
+            detection, error = await _detect(client, user_input[CONF_API_MODE])
+            if error:
+                errors["base"] = error
+            else:
+                assert detection
+                updates = {**user_input, CONF_TRANSPORT: detection.transport.value}
+                if detection.model:
+                    updates[CONF_MODEL] = detection.model
+                title = entry.title
+                old_host = entry.data[CONF_HOST]
+                if host != old_host and f"({old_host})" in title:
+                    title = title.replace(f"({old_host})", f"({host})")
+                return self.async_update_reload_and_abort(
+                    entry, title=title, data_updates=updates)
+        defaults = {**entry.data, **(user_input or {})}
+        schema = vol.Schema({
+            vol.Required(CONF_HOST, default=defaults.get(CONF_HOST, "")): str,
+            vol.Required(CONF_USERNAME, default=defaults.get(CONF_USERNAME, DEFAULT_USERNAME)): str,
+            vol.Optional(CONF_PASSWORD): TextSelector(
+                TextSelectorConfig(type=TextSelectorType.PASSWORD)),
+            vol.Required(CONF_USE_HTTPS, default=defaults.get(CONF_USE_HTTPS, True)): bool,
+            vol.Required(CONF_VERIFY_SSL, default=defaults.get(CONF_VERIFY_SSL, False)): bool,
+            vol.Required(CONF_API_MODE, default=defaults.get(CONF_API_MODE, API_MODE_AUTO)):
+                SelectSelector(SelectSelectorConfig(
+                    options=API_MODES, mode=SelectSelectorMode.DROPDOWN,
+                    translation_key=CONF_API_MODE)),
+        })
+        return self.async_show_form(step_id="reconfigure", data_schema=schema, errors=errors)
 
     # ------------------------------------------------------------------
     async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:

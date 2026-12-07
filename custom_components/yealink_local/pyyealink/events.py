@@ -43,10 +43,43 @@ UA_RE = re.compile(r"Yealink\s+(?:SIP-)?(\S+)\s+(\d+\.\d+\.\d+\.\d+)\s+([0-9a-fA
 SIP_USER_RE = re.compile(r"^(?:sips?:)?([^@;]*)@?")
 
 
-def build_action_url(base_url: str, event: str) -> str:
+# Only meaningful on battery handsets; left out elsewhere to keep URLs short.
+HANDSET_VARIABLES: frozenset[str] = frozenset({"bat", "chg", "rssi"})
+
+# Compact form for phones that cannot store "&" in a setting (T21P E2 / T46S,
+# V84: ``phonecfg=set`` splits the value at "&"). Everything rides in ``e``,
+# separated by ";"; free text ($display_remote) goes last so it may contain ";".
+COMPACT_SEP = ";"
+COMPACT_LAST = "name"
+
+
+def build_action_url(base_url: str, event: str, handset_metrics: bool = True,
+                     compact: bool = False) -> str:
     """URL the phone should GET for ``event``. ``base_url`` ends before '?'."""
-    query = "&".join(f"{k}={v}" for k, v in URL_VARIABLES.items())
-    return f"{base_url}?e={event}&{query}"
+    pairs = [(k, v) for k, v in URL_VARIABLES.items()
+             if handset_metrics or k not in HANDSET_VARIABLES]
+    if not compact:
+        return f"{base_url}?e={event}&" + "&".join(f"{k}={v}" for k, v in pairs)
+    pairs.sort(key=lambda kv: kv[0] == COMPACT_LAST)
+    return f"{base_url}?e={event}{COMPACT_SEP}" + COMPACT_SEP.join(f"{k}={v}" for k, v in pairs)
+
+
+def expand_compact(query: Mapping[str, str]) -> dict[str, str]:
+    """Undo :func:`build_action_url`'s compact form; other queries pass through."""
+    out = dict(query)
+    raw = out.get("e") or ""
+    if COMPACT_SEP not in raw:
+        return out
+    head, _, name = raw.partition(f"{COMPACT_SEP}{COMPACT_LAST}=")
+    event, *pieces = head.split(COMPACT_SEP)
+    out["e"] = event
+    for piece in pieces:
+        k, sep, v = piece.partition("=")
+        if sep and k in URL_VARIABLES:  # ignore e.g. ";user=phone" from a SIP URI
+            out.setdefault(k, v)
+    if f"{COMPACT_SEP}{COMPACT_LAST}=" in raw:
+        out.setdefault(COMPACT_LAST, name)
+    return out
 
 
 class CallState(StrEnum):
@@ -129,7 +162,7 @@ def sip_user(uri: str | None) -> str | None:
 
 def parse_push(query: Mapping[str, str], user_agent: str | None,
                now: datetime | None = None) -> PushEvent:
-    q = {k: _clean(v) for k, v in query.items()}
+    q = {k: _clean(v) for k, v in expand_compact(query).items()}
     ua_model = ua_mac = None
     if user_agent and (m := UA_RE.search(user_agent)):
         ua_model, ua_mac = m.group(1), normalize_mac(m.group(3))

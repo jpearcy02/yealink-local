@@ -2,22 +2,29 @@
 
 from __future__ import annotations
 
+import asyncio
+import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_POLL_INTERVAL,
     DEFAULT_POLL_INTERVAL,
     DOMAIN,
+    ISSUE_BLOCKED,
+    ISSUE_UNREACHABLE,
     LOGGER,
     MAX_RECENT_EVENTS,
+    PUSH_CHECK_INTERVAL,
+    UNREACHABLE_REPAIR_AFTER,
 )
 from .pyyealink import (
     CallEventType,
@@ -25,6 +32,7 @@ from .pyyealink import (
     PhoneState,
     PushEvent,
     YealinkAuthError,
+    YealinkBlockedError,
     YealinkClient,
     YealinkError,
     apply_event,
@@ -67,6 +75,14 @@ class YealinkCoordinator(DataUpdateCoordinator[PhoneState]):
         self.data = PhoneState()
         self.recent_events: deque[str] = deque(maxlen=MAX_RECENT_EVENTS)
         self._call_listeners: list[CallListener] = []
+        # push health (see push.py); None = unknown / not managed by HA
+        self.push_problem: bool | None = None
+        self.push_lock = asyncio.Lock()
+        # Set when the phone silently ignored every Action URL write: from then on
+        # (until restart) only check, and ask the user to enter the URLs by hand.
+        self.config_writes_ignored = False
+        self._last_push_check: float | None = None
+        self.unreachable_since: datetime | None = None
 
     async def _async_update_data(self) -> PhoneState:
         state = self.data or PhoneState()
@@ -76,9 +92,57 @@ class YealinkCoordinator(DataUpdateCoordinator[PhoneState]):
             status = await self.client.get_status()
         except YealinkAuthError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
-        except YealinkError as err:
+        except YealinkBlockedError as err:
+            self._set_issue(ISSUE_BLOCKED, True)
+            self._note_unreachable()
             raise UpdateFailed(str(err)) from err
+        except YealinkError as err:
+            self._note_unreachable()
+            raise UpdateFailed(str(err)) from err
+        self._note_reachable()
         return merge_status(state, status)
+
+    # ------------------------------------------------------------------
+    # health
+    # ------------------------------------------------------------------
+    def _set_issue(self, kind: str, active: bool) -> None:
+        from .push import async_set_issue  # circular: push imports this module
+
+        async_set_issue(self.hass, self.config_entry, kind, active)
+
+    def _note_unreachable(self) -> None:
+        now = dt_util.utcnow()
+        if self.unreachable_since is None:
+            self.unreachable_since = now
+        elif now - self.unreachable_since >= UNREACHABLE_REPAIR_AFTER:
+            self._set_issue(ISSUE_UNREACHABLE, True)
+
+    def _note_reachable(self) -> None:
+        came_back = self.unreachable_since is not None
+        self.unreachable_since = None
+        self._set_issue(ISSUE_UNREACHABLE, False)
+        self._set_issue(ISSUE_BLOCKED, False)
+        due = self._last_push_check is not None and             time.monotonic() - self._last_push_check >= PUSH_CHECK_INTERVAL.total_seconds()
+        if came_back or due:
+            self.async_schedule_push_check()
+
+    @callback
+    def async_schedule_push_check(self) -> None:
+        from .push import async_check_push
+
+        self.mark_push_checked()  # don't schedule twice while one is running
+        self.config_entry.async_create_background_task(
+            self.hass, async_check_push(self.hass, self.config_entry),
+            f"{DOMAIN}_push_check_{self.config_entry.entry_id}")
+
+    def mark_push_checked(self) -> None:
+        self._last_push_check = time.monotonic()
+
+    @callback
+    def async_set_push_problem(self, problem: bool | None) -> None:
+        if problem != self.push_problem:
+            self.push_problem = problem
+            self.async_update_listeners()
 
     # ------------------------------------------------------------------
     @callback

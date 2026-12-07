@@ -10,8 +10,8 @@ If you test another model or firmware, please open an issue with your findings.
 |---|---|---|---|---|
 | AX83H | 180.86.0.5, 180.87.0.5 | `/servlet` (HTTPS only) | `phonecfg` | Does not fill in battery/Wi-Fi variables (see below) |
 | AX86R | 180.87.0.5, 180.87.0.15 | `/servlet` (HTTPS only) | `phonecfg` | Battery, charge state and RSSI in every push |
-| T21P E2 | 52.84.0.125 | `/servlet` (HTTP and HTTPS) | `phonecfg` | `/` has no `<title>`; model learned from push |
-| T46S | 66.84.0.125 | `/servlet` | `phonecfg` | Working in production |
+| T21P E2 | 52.84.0.125 | `/servlet` (HTTP and HTTPS) | `phonecfg` | `/` has no `<title>`; model learned from push; settings are read-only remotely |
+| T46S | 66.84.0.125 | `/servlet` | `phonecfg` | Cuts written values at `&`, so it gets compact Action URLs |
 
 Every command the integration sends (`DNDOn`/`DNDOff`, `AlwaysFwdOn`/`AlwaysFwdOff`, `ANSWER`,
 `CALLEND`, dial, `phonecfg` get/set) has been confirmed on the AX handsets, and all four models are in daily use with the
@@ -69,11 +69,20 @@ integration. Not yet verified: `Reboot`, and the mute/hold events.
     forwarding nor registration.
 - **`set` requires literal brackets:** `phonecfg=set[&param=value]`. The plain
   `phonecfg=set&param=value` form returns 200 and does nothing.
-- **Send one parameter per request.** The phone URL-decodes the bracket contents and does
-  not split them into pairs, so with several pairs the first parameter stores the rest of the
-  request as its value.
+- **Send one parameter per request.** On AX the phone URL-decodes the bracket contents and
+  does not split them into pairs, so with several pairs the first parameter stores the rest
+  of the request as its value.
+- **On the T46S (V84 firmware) the decoded value is cut at the first `&`,** even when it was
+  sent as `%26`. An Action URL with a normal `a=1&b=2` query therefore keeps only its first
+  parameter. The integration detects this and switches that phone to a compact URL that
+  needs no `&`: `…/api/webhook/<id>?e=<event>;mac=$mac;ip=$ip;…;name=$display_remote`.
+- **The T21P E2 (52.84.0.125) cannot write settings over `/servlet` at all.**
+  `phonecfg=set[&k=v]`, `phonecfg=set&k=v` and `phonecfg=set[k=v]` all return `200` with an
+  empty HTML page and store nothing. Reading works. Its Action URLs have to be entered on its
+  web page; the integration detects this and shows a Repairs notice with the URL to paste.
 - **Empty values are ignored,** so a setting cannot be cleared to blank this way.
-- Stored values can be about 1 KB long, so Action URLs fit easily.
+- Stored values can be about 1 KB long on AX. The T46S web UI allows Action URLs up to 511
+  characters. Phones without a battery get URLs without the battery and Wi-Fi variables.
 - `AlwaysFwdOff` turns forwarding off but leaves the target number stored.
 
 ## Commands
@@ -83,6 +92,8 @@ integration. Not yet verified: `Reboot`, and the mute/hold events.
 | DND on/off | `/servlet?key=DNDOn`, `key=DNDOff` |
 | Always forward | `key=AlwaysFwdOn=<number>`, `key=AlwaysFwdOff` |
 | Answer / hang up | `key=ANSWER`, `key=CALLEND` |
+| Mute / hold (toggles) | `key=MUTE`, `key=HOLD` |
+| Volume | `key=VOLUME_UP`, `key=VOLUME_DOWN` |
 | Dial | `key=number=<number>` (`+` encoded as `%2B`) |
 
 The integration sends commands one at a time per phone, at least 250 ms apart. With the

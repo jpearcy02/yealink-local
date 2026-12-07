@@ -1,7 +1,7 @@
 # Yealink Local (Home Assistant custom integration)
 
 Local control of Yealink IP phones from Home Assistant: DND, call forward, click-to-dial,
-answer/hang up, reboot, plus **live call state and caller ID** pushed by the phone.
+answer/hang up, mute, hold, reboot, plus **live call state and caller ID** pushed by the phone.
 
 Verified on AX83H / AX86R Wi-Fi handsets (firmware 180.86 / 180.87). Wired T4x/T5x/T2x phones
 with V70+ firmware use the same Action URI (`/servlet`) API; very old firmware falls back to the
@@ -16,9 +16,10 @@ legacy `ConfigManApp.com` / `cgiServer.exx` endpoints (commands only, no status 
 | Sensor: Last caller, Last missed call | Name, with number/call ID as attributes |
 | Sensor: Call forward | Diagnostic; which forwards are on + targets |
 | Sensor: Battery, Wi-Fi signal | AX/W handsets, updated by every push |
-| Sensor: Registration, Firmware | Diagnostic |
+| Sensor: Registration, Last event, Firmware | Diagnostic |
 | Binary sensor: Ringing, In call | |
-| Button: Answer, Hang up, Reboot | |
+| Binary sensor: Event push | Diagnostic; *Problem* when the phone's Action URLs no longer point at HA and can't be restored |
+| Button: Answer, Hang up, Mute, Hold, Reboot | Mute and Hold toggle; Volume up/down available but disabled by default |
 | Event: Call | `incoming`, `outgoing`, `answered`, `ended`, `missed`, `rejected`, `forwarded` |
 
 Actions: `yealink_local.dial`, `yealink_local.call_forward`, `yealink_local.send_key`.
@@ -44,6 +45,27 @@ Then add it: **Settings → Devices & services → Add integration → Yealink L
    events reach HA instantly. The phone must be able to reach HA over plain HTTP; if HA's internal
    URL isn't right, set **Home Assistant URL for the phone** in the integration options.
 
+> **T21P E2 (firmware 52.84): one manual step.** This phone lets HA read its settings but not
+> change them, so HA cannot set its Action URLs. After adding it, open **Settings → Repairs**:
+> the notice *"Set up call events on … by hand"* shows the exact URL to paste. On the phone's web
+> page go to **Features → Action URL**, paste it into **Incoming Call**, then into the other
+> events listed in the notice (changing `e=incoming_call` to each event's name), and click
+> **Confirm**. Each phone has its own webhook ID, so copy the URL from *that phone's* notice,
+> never from another phone. Everything else (DND, forwarding, dial, answer/hang up) works without this; only
+> live call state and caller ID need it. The notice clears itself once the URL is in place.
+
+## Health checks and repairs
+
+* Every hour, and whenever a phone comes back online, HA reads one Action URL back from the
+  phone and silently re-provisions all of them if they were reset (factory reset, firmware
+  update, PBX auto-provisioning). Only if that fails does a **Repairs** notice appear.
+* Some phones (e.g. T21P E2 on 52.84 firmware) do not allow remote setting changes. For those,
+  a Repairs notice shows the exact Action URL to paste on the phone's web page once.
+* A Repairs notice also appears when a phone has been unreachable for over an hour, or starts
+  refusing remote control (HA's IP dropped from its allow list). They clear themselves.
+* Moved a phone to a new IP or changed its password? Use **Reconfigure** on the integration
+  entry instead of removing and re-adding it.
+
 ## Notes and known limits
 
 * Events are accepted only from the phone's IP (option) and are cross-checked against the
@@ -55,7 +77,7 @@ Then add it: **Settings → Devices & services → Add integration → Yealink L
   Action URL provisioning and every call event. The AX83H does not report battery/Wi-Fi in its
   Action URLs (the AX86R does); those sensors are removed automatically for phones that don't.
 * Running in production (2026-12-07) on AX83H, AX86R, T21P E2 (52.84.0.125) and T46S.
-* Not yet verified: mute/hold events, reboot button. See
+* Not yet verified on hardware: the mute/hold push events and the reboot button. See
   `docs/hardware-notes.md`.
 
 ## Development
@@ -69,7 +91,7 @@ uv venv --python 3.13 ~/yealink-venv
 echo "lru-dict>=1.3.0" > /tmp/yl-overrides.txt   # HA pins 1.3.0, which has no py3.13 wheel
 uv pip install --python ~/yealink-venv/bin/python --override /tmp/yl-overrides.txt \
     pytest-homeassistant-custom-component
-cd "/mnt/d/Code Projects/Yealink HASS" && ~/yealink-venv/bin/python -m pytest -p no:cacheprovider
+cd yealink-local && ~/yealink-venv/bin/python -m pytest -p no:cacheprovider
 ```
 
 The library tests (`tests/lib`) also run on Windows without Home Assistant:

@@ -101,6 +101,7 @@ SERVLET = Transport(
         Command.DND_ON: "DNDOn",      # verified AX 180.87
         Command.DND_OFF: "DNDOff",    # verified AX 180.87
         Command.MUTE: "MUTE",
+        Command.HOLD: "HOLD",          # toggles hold/resume; unverified on hardware
         Command.VOLUME_UP: "VOLUME_UP",
         Command.VOLUME_DOWN: "VOLUME_DOWN",
     },

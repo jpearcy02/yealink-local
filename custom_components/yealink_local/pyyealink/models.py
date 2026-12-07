@@ -23,6 +23,7 @@ class Command(StrEnum):
     DND_ON = "dnd_on"
     DND_OFF = "dnd_off"
     MUTE = "mute"
+    HOLD = "hold"
     VOLUME_UP = "volume_up"
     VOLUME_DOWN = "volume_down"
 

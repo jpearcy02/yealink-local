@@ -17,9 +17,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CONF_MODEL, CONF_REPORTS_METRICS, DOMAIN
+from .const import CONF_REPORTS_METRICS, DOMAIN
 from .coordinator import YealinkConfigEntry
 from .entity import YealinkEntity
+from .push import expects_handset_metrics
 from .pyyealink import CallInfo, CallState, ForwardMode, PhoneState
 
 PARALLEL_UPDATES = 0
@@ -117,6 +118,14 @@ SENSORS: tuple[YealinkSensorDescription, ...] = (
         else ("registered" if s.registered else "unregistered"),
     ),
     YealinkSensorDescription(
+        key="last_event",
+        restore=True,
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: s.last_push,
+        attrs_fn=lambda s: {"event": s.last_event} if s.last_event else {},
+    ),
+    YealinkSensorDescription(
         key="firmware",
         entity_category=EntityCategory.DIAGNOSTIC,
         entity_registry_enabled_default=False,
@@ -127,10 +136,8 @@ SENSORS: tuple[YealinkSensorDescription, ...] = (
 
 async def async_setup_entry(hass: HomeAssistant, entry: YealinkConfigEntry,
                             async_add_entities: AddConfigEntryEntitiesCallback) -> None:
-    model = (entry.data.get(CONF_MODEL) or "").upper()
-    reports = entry.data.get(CONF_REPORTS_METRICS)
-    is_wifi_handset = (model.startswith("AX") or model.startswith("W")) and reports is not False
-    if reports is False:  # learned from a push: drop sensors that can never get a value
+    is_wifi_handset = expects_handset_metrics(entry)
+    if entry.data.get(CONF_REPORTS_METRICS) is False:  # learned from a push: drop sensors that can never get a value
         registry = er.async_get(hass)
         for desc in SENSORS:
             if desc.wifi_only and (eid := registry.async_get_entity_id(
@@ -159,7 +166,7 @@ class YealinkSensor(YealinkEntity, RestoreSensor):
         if (data := await self.async_get_last_sensor_data()) is not None:
             self._restored_value = data.native_value
         if (state := await self.async_get_last_state()) is not None and self.entity_description.attrs_fn:
-            keys = ("number", "name", "call_id", "direction", "at", "charge_status")
+            keys = ("number", "name", "call_id", "direction", "at", "charge_status", "event")
             self._restored_attrs = {k: v for k, v in state.attributes.items() if k in keys}
 
     def _live(self) -> Any:

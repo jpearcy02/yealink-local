@@ -38,7 +38,10 @@ class PhoneSim:
     prompt_accepted: bool = True
     legacy: str | None = None  # None = AX/servlet; "configmanapp" / "cgiserver" = legacy only
     title: str = "Yealink AX86R Phone"
+    readonly: bool = False  # ignore phonecfg=set (e.g. settings locked by provisioning)
     js_root: bool = False  # T21P E2 52.84: "/" is a script redirect to the login page
+    max_value_len: int | None = None  # stored values cut to this length
+    split_amp: bool = False  # T21P E2 / T46S V84: set value is split at "&" after decoding
     firmware: str = "180.87.0.15"
     config: dict[str, str] = field(default_factory=lambda: {
         "features.dnd.enable": "0", "forward.always.enable": "0", "forward.always.target": "",
@@ -93,10 +96,12 @@ class PhoneSim:
                                 content_type="text/plain")
         if q.startswith("phonecfg=set"):
             if q.startswith("phonecfg=set[&") and q.endswith("]"):
-                body = unquote(q[len("phonecfg=set[&"):-1])   # decoded, NOT split
+                body = unquote(q[len("phonecfg=set[&"):-1])   # decoded, NOT split (AX)
+                if self.split_amp:
+                    body = body.split("&", 1)[0]
                 key, _, value = body.partition("=")
-                if value:
-                    self.config[key] = value
+                if value and not self.readonly:
+                    self.config[key] = value[:self.max_value_len]
             return web.Response(text="", content_type="text/plain")   # silent 200 either way
         if q.startswith("key="):
             key = unquote(q[4:].split("&", 1)[0])

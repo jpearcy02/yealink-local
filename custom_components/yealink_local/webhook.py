@@ -33,7 +33,7 @@ from .const import (
     LOGGER,
 )
 from .coordinator import YealinkConfigEntry
-from .pyyealink import normalize_mac, parse_push
+from .pyyealink import expand_compact, normalize_mac, parse_push
 
 
 def webhook_url(hass: HomeAssistant, entry: YealinkConfigEntry) -> str:
@@ -85,6 +85,7 @@ async def _handle(hass: HomeAssistant, entry: YealinkConfigEntry, request: web.R
     query = dict(request.query)
     if request.method == "POST" and request.can_read_body:
         query.update(dict(await request.post()))
+    query = expand_compact(query)
     event = parse_push(query, request.headers.get("User-Agent"))
     if not event.event:
         LOGGER.debug("Push without event name ignored: %s", request.path_qs)

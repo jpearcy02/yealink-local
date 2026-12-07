@@ -100,6 +100,29 @@ def test_action_url_shape():
     assert len(url) < 511
 
 
+def test_compact_action_url_round_trip():
+    from custom_components.yealink_local.pyyealink import expand_compact
+    url = build_action_url("http://ha:8123/api/webhook/abc", "incoming_call",
+                           handset_metrics=False, compact=True)
+    assert "&" not in url and url.endswith(";name=$display_remote")
+    query = url.split("?", 1)[1].removeprefix("e=")
+    filled = (query.replace("$mac", "00:15:65:00:00:01").replace("$remote", "sip:128@pbx;user=phone")
+              .replace("$display_remote", "Bob; Desk").replace("$call_id", "7"))
+    event = parse_push({"e": filled}, None)
+    assert event.event == "incoming_call" and event.remote_number == "128"
+    assert event.remote_name == "Bob; Desk" and event.call_id == "7"
+    assert event.mac == "00:15:65:00:00:01" and event.ip is None  # "$ip" left unsubstituted
+    assert expand_compact({"e": "dnd_on"}) == {"e": "dnd_on"}
+
+
+def test_action_url_without_handset_metrics_fits_255():
+    base = "http://192.0.2.1:8123/api/webhook/" + "a" * 64  # realistic HA webhook URL
+    for event in ("incoming_call", "call_remote_canceled", "no_answer_fwd_off"):
+        url = build_action_url(base, event, handset_metrics=False)
+        assert "bat=" not in url and "rssi=" not in url and "mac=$mac" in url
+        assert len(url) <= 255
+
+
 def test_parse_status_fixture():
     status = parse_status((FIXTURES / "ax86r_180.87.0.15_status.ini").read_text(encoding="utf-8"))
     assert status.firmware == "180.87.0.15"

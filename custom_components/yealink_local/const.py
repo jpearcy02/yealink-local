@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 from typing import Final
 
 DOMAIN: Final = "yealink_local"
@@ -19,6 +20,8 @@ CONF_PROVISIONED_URL: Final = "provisioned_url"
 # True/False once learned from a push: does the phone fill in $battery_percentage
 # and $wifi_rssi? (AX86R 180.87 does; AX83H 180.87 sends them unsubstituted.)
 CONF_REPORTS_METRICS: Final = "reports_handset_metrics"
+# Phone cuts stored values at the first "&" (T21P E2 / T46S V84): use ";" URLs.
+CONF_COMPACT_URLS: Final = "compact_action_urls"
 
 # options
 CONF_PROVISION_PUSH: Final = "provision_push"
@@ -32,5 +35,16 @@ DEFAULT_USERNAME: Final = "admin"
 DEFAULT_POLL_INTERVAL: Final = 60  # seconds; status read is ~200 ms
 MIN_POLL_INTERVAL: Final = 15
 MAX_RECENT_EVENTS: Final = 20
+# How often to confirm the phone still sends events to us (one config read).
+PUSH_CHECK_INTERVAL: Final = timedelta(hours=1)
+# Raise a repair only after the phone has been unreachable this long
+# (Wi-Fi handsets roam and sleep; short gaps are normal).
+UNREACHABLE_REPAIR_AFTER: Final = timedelta(hours=1)
+
+ISSUE_UNREACHABLE: Final = "unreachable"
+ISSUE_BLOCKED: Final = "blocked"
+ISSUE_PUSH_FAILED: Final = "push_failed"
+ISSUE_PUSH_MANUAL: Final = "push_manual"  # phone ignores remote config writes (T21P E2 V84)
+ISSUES: Final = (ISSUE_UNREACHABLE, ISSUE_BLOCKED, ISSUE_PUSH_FAILED, ISSUE_PUSH_MANUAL)
 
 MANUFACTURER: Final = "Yealink"

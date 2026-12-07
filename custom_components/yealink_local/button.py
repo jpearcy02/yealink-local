@@ -1,4 +1,4 @@
-"""Buttons: answer, hang up, reboot."""
+"""Buttons: answer, hang up, mute, hold, volume, reboot."""
 
 from __future__ import annotations
 
@@ -25,6 +25,13 @@ class YealinkButtonDescription(ButtonEntityDescription):
 BUTTONS = (
     YealinkButtonDescription(key="answer", command=Command.ANSWER),
     YealinkButtonDescription(key="hang_up", command=Command.HANGUP),
+    # MUTE and HOLD are toggles on the phone (press again to undo).
+    YealinkButtonDescription(key="mute", command=Command.MUTE),
+    YealinkButtonDescription(key="hold", command=Command.HOLD),
+    YealinkButtonDescription(key="volume_up", command=Command.VOLUME_UP,
+                             entity_registry_enabled_default=False),
+    YealinkButtonDescription(key="volume_down", command=Command.VOLUME_DOWN,
+                             entity_registry_enabled_default=False),
     YealinkButtonDescription(key="reboot", command=Command.REBOOT,
                              device_class=ButtonDeviceClass.RESTART,
                              entity_category=EntityCategory.CONFIG),

@@ -21,6 +21,7 @@ from .events import (
     PushEvent,
     apply_event,
     build_action_url,
+    expand_compact,
     merge_status,
     normalize_mac,
     parse_push,
@@ -39,5 +40,5 @@ __all__ = [
     "ForwardMode", "ForwardState", "PhoneState", "PhoneStatus", "PushEvent", "TransportType",
     "YealinkAuthError", "YealinkBlockedError", "YealinkClient", "YealinkConnectionError",
     "YealinkError", "YealinkNotConfirmedError", "YealinkUnsupportedError", "apply_event",
-    "build_action_url", "merge_status", "normalize_mac", "parse_push",
+    "build_action_url", "expand_compact", "merge_status", "normalize_mac", "parse_push",
 ]

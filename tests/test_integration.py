@@ -362,3 +362,200 @@ async def test_model_learned_from_push_user_agent(hass: HomeAssistant, phone,
     assert entry.data[CONF_MODEL] == "T21P_E2"
     device = dr.async_get(hass).async_get_device(identifiers={("yealink_local", entry.entry_id)})
     assert device.model == "T21P_E2"
+
+
+# ---------------------------------------------------------------------------
+# v0.2.0: buttons, push health, repairs, reconfigure
+# ---------------------------------------------------------------------------
+async def test_call_control_buttons(hass: HomeAssistant, phone):
+    from homeassistant.helpers import entity_registry as er
+
+    sim, host = phone
+    await setup_entry(hass, host)
+    assert hass.states.get("button.yealink_ax86r_mute") is not None
+    assert hass.states.get("button.yealink_ax86r_hold") is not None
+    registry = er.async_get(hass)
+    volume = registry.async_get("button.yealink_ax86r_volume_up")
+    assert volume is not None and volume.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+
+    for entity_id, key in (("button.yealink_ax86r_hold", "HOLD"),
+                           ("button.yealink_ax86r_mute", "MUTE")):
+        await hass.services.async_call("button", "press", {"entity_id": entity_id},
+                                       blocking=True)
+        assert sim.keys[-1] == key
+
+
+async def test_phone_ignoring_writes_asks_for_manual_setup(hass: HomeAssistant, phone):
+    """T21P E2 V84: phonecfg=set answers 200 but stores nothing, in any syntax."""
+    from homeassistant.helpers import issue_registry as ir
+
+    from custom_components.yealink_local.push import async_check_push
+
+    sim, host = phone
+    sim.readonly = True
+    entry = await setup_entry(hass, host, provision=True, model="T21P_E2")
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert hass.states.get("binary_sensor.yealink_ax86r_event_push").state == "on"
+    registry = ir.async_get(hass)
+    issue = registry.async_get_issue(DOMAIN, f"push_manual_{entry.entry_id}")
+    assert issue is not None
+    assert registry.async_get_issue(DOMAIN, f"push_failed_{entry.entry_id}") is None
+    url = issue.translation_placeholders["url"]
+    assert "&" not in url and "?e=incoming_call;" in url
+
+    # Later checks only read; they do not hammer the phone with writes again.
+    writes = sum("phonecfg=set" in r for r in sim.requests)
+    await async_check_push(hass, entry)
+    assert sum("phonecfg=set" in r for r in sim.requests) == writes
+
+    # The user pastes the URL on the phone's web page.
+    sim.config["action_url.incoming_call"] = url
+    await async_check_push(hass, entry)
+    assert hass.states.get("binary_sensor.yealink_ax86r_event_push").state == "off"
+    assert registry.async_get_issue(DOMAIN, f"push_manual_{entry.entry_id}") is None
+
+
+async def test_desk_phone_switches_to_compact_action_urls(hass: HomeAssistant, phone,
+                                                        hass_client_no_auth):
+    """V84 desk firmware cuts the written value at '&' (seen on a T46S)."""
+    from custom_components.yealink_local.const import CONF_COMPACT_URLS
+
+    sim, host = phone
+    sim.split_amp = True
+    entry = await setup_entry(hass, host, provision=True, model="T46S")
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    stored = sim.config["action_url.incoming_call"]
+    assert "&" not in stored and ";mac=$mac;" in stored and stored.endswith(";name=$display_remote")
+    assert "bat=" not in stored
+    assert entry.data[CONF_COMPACT_URLS] is True
+    assert entry.runtime_data.coordinator.push_problem is False
+
+    # The phone substitutes the variables and calls HA with the compact URL.
+    url = (stored.replace("$mac", "001565000001").replace("$ip", "127.0.0.1")
+           .replace("$model", "T46S").replace("$firmware", "66.84.0.125")
+           .replace("$call_id", "42").replace("$local", "sip:125@pbx.example")
+           .replace("$remote", "sip:128@pbx.example").replace("$display_remote", "Bob; Desk"))
+    client = await hass_client_no_auth()
+    resp = await client.get(url.split("8123", 1)[1])
+    assert resp.status == 200
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.yealink_ax86r_call_state").state == "ringing"
+    assert hass.states.get("sensor.yealink_ax86r_last_caller").state == "Bob; Desk"
+
+    # Next hourly check finds it in place and does not rewrite anything.
+    writes = sum("phonecfg=set" in r for r in sim.requests)
+    from custom_components.yealink_local.push import async_check_push
+    await async_check_push(hass, entry)
+    assert sum("phonecfg=set" in r for r in sim.requests) == writes
+
+
+async def test_handset_keeps_battery_variables(hass: HomeAssistant, phone):
+    sim, host = phone
+    await setup_entry(hass, host, provision=True, model="AX86R")
+    await hass.async_block_till_done(wait_background_tasks=True)
+    stored = sim.config["action_url.incoming_call"]
+    assert "bat=$battery_percentage" in stored and "&mac=$mac&" in stored
+
+
+async def test_shortened_action_url_is_explained(hass: HomeAssistant, phone):
+    from homeassistant.helpers import issue_registry as ir
+
+    sim, host = phone
+    sim.max_value_len = 120
+    entry = await setup_entry(hass, host, provision=True, model="T46S")
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, f"push_failed_{entry.entry_id}")
+    assert issue is not None
+    assert "stored only the first 120 of" in issue.translation_placeholders["reason"]
+
+
+async def test_no_push_sensor_when_provisioning_off(hass: HomeAssistant, phone):
+    sim, host = phone
+    await setup_entry(hass, host, provision=False)
+    assert hass.states.get("binary_sensor.yealink_ax86r_event_push") is None
+
+
+async def test_unreachable_and_blocked_repairs(hass: HomeAssistant, phone, monkeypatch):
+    from datetime import timedelta
+
+    from homeassistant.helpers import issue_registry as ir
+
+    sim, host = phone
+    entry = await setup_entry(hass, host)
+    coordinator = entry.runtime_data.coordinator
+    issues = ir.async_get(hass)
+
+    async def down(self):
+        raise pyyealink.YealinkConnectionError("timeout")
+
+    with monkeypatch.context() as m:
+        m.setattr(pyyealink.YealinkClient, "get_status", down)
+        await coordinator.async_refresh()
+        assert coordinator.unreachable_since is not None
+        assert issues.async_get_issue(DOMAIN, f"unreachable_{entry.entry_id}") is None
+        coordinator.unreachable_since -= timedelta(hours=2)  # an hour+ later
+        await coordinator.async_refresh()
+        assert issues.async_get_issue(DOMAIN, f"unreachable_{entry.entry_id}") is not None
+
+    await coordinator.async_refresh()  # phone answers again
+    assert issues.async_get_issue(DOMAIN, f"unreachable_{entry.entry_id}") is None
+
+    sim.blocked = True  # allow list lost: AX answers 404 without a challenge
+    await coordinator.async_refresh()
+    assert issues.async_get_issue(DOMAIN, f"blocked_{entry.entry_id}") is not None
+    sim.blocked = False
+    await coordinator.async_refresh()
+    assert issues.async_get_issue(DOMAIN, f"blocked_{entry.entry_id}") is None
+
+
+async def test_reconfigure_moves_phone_and_keeps_password(hass: HomeAssistant, phone):
+    sim, host = phone
+    entry = await setup_entry(hass, host)
+    hass.config_entries.async_update_entry(entry, title=f"Yealink AX86R ({host})")
+
+    moved = PhoneSim()
+    server = TestServer(moved.app(), host="127.0.0.1")
+    await server.start_server()
+    try:
+        new_host = f"127.0.0.1:{server.port}"
+        result = await entry.start_reconfigure_flow(hass)
+        assert result["type"] is FlowResultType.FORM
+        form = {**user_input(new_host)}
+        form.pop(CONF_PASSWORD)  # empty password = keep the stored one
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], form)
+        assert result["type"] is FlowResultType.ABORT
+        assert result["reason"] == "reconfigure_successful"
+        assert entry.data[CONF_HOST] == new_host
+        assert entry.data[CONF_PASSWORD] == "secret"
+        assert entry.title == f"Yealink AX86R ({new_host})"
+        assert not moved.keys, "reconfigure must not send action keys"
+    finally:
+        await server.close()
+
+
+async def test_reconfigure_bad_password(hass: HomeAssistant, phone):
+    sim, host = phone
+    entry = await setup_entry(hass, host)
+    result = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], user_input(host, password="wrong"))
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "invalid_auth"}
+    assert entry.data[CONF_PASSWORD] == "secret"
+
+
+async def test_last_event_sensor(hass: HomeAssistant, phone, hass_client_no_auth):
+    sim, host = phone
+    await setup_entry(hass, host)
+    assert hass.states.get("sensor.yealink_ax86r_last_event").state == "unknown"
+    client = await hass_client_no_auth()
+    rec = RECORDED[1]
+    await client.get(f"/api/webhook/{WEBHOOK_ID}?{push_query(rec)}",
+                     headers={"User-Agent": rec["user_agent"]})
+    await hass.async_block_till_done()
+    state = hass.states.get("sensor.yealink_ax86r_last_event")
+    assert state.state not in ("unknown", "unavailable")
+    assert state.attributes["event"] == rec["event"]

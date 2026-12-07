@@ -40,6 +40,21 @@
           "username": "Username",
           "password": "Password"
         }
+      },
+      "reconfigure": {
+        "title": "Reconfigure phone",
+        "description": "Change the phone's address, login or API. Leave the password empty to keep the current one.",
+        "data": {
+          "host": "Host",
+          "username": "Username",
+          "password": "Password",
+          "use_https": "Use HTTPS",
+          "verify_ssl": "Verify SSL certificate",
+          "api_mode": "API"
+        },
+        "data_description": {
+          "host": "New IP address or hostname of the same phone."
+        }
       }
     },
     "error": {
@@ -52,7 +67,8 @@
     },
     "abort": {
       "already_configured": "This phone is already configured.",
-      "reauth_successful": "Re-authentication was successful."
+      "reauth_successful": "Re-authentication was successful.",
+      "reconfigure_successful": "The phone was reconfigured."
     }
   },
   "options": {
@@ -90,13 +106,38 @@
   },
   "entity": {
     "binary_sensor": {
-      "ringing": { "name": "Ringing" },
-      "in_call": { "name": "In call" }
+      "ringing": {
+        "name": "Ringing"
+      },
+      "in_call": {
+        "name": "In call"
+      },
+      "event_push": {
+        "name": "Event push"
+      }
     },
     "button": {
-      "answer": { "name": "Answer" },
-      "hang_up": { "name": "Hang up" },
-      "reboot": { "name": "Reboot" }
+      "answer": {
+        "name": "Answer"
+      },
+      "hang_up": {
+        "name": "Hang up"
+      },
+      "reboot": {
+        "name": "Reboot"
+      },
+      "mute": {
+        "name": "Mute"
+      },
+      "hold": {
+        "name": "Hold"
+      },
+      "volume_up": {
+        "name": "Volume up"
+      },
+      "volume_down": {
+        "name": "Volume down"
+      }
     },
     "event": {
       "call": {
@@ -128,11 +169,21 @@
           "held": "On hold"
         }
       },
-      "last_caller": { "name": "Last caller" },
-      "last_missed_call": { "name": "Last missed call" },
-      "call_forward": { "name": "Call forward" },
-      "battery": { "name": "Battery" },
-      "wifi_signal": { "name": "Wi-Fi signal" },
+      "last_caller": {
+        "name": "Last caller"
+      },
+      "last_missed_call": {
+        "name": "Last missed call"
+      },
+      "call_forward": {
+        "name": "Call forward"
+      },
+      "battery": {
+        "name": "Battery"
+      },
+      "wifi_signal": {
+        "name": "Wi-Fi signal"
+      },
       "registration": {
         "name": "Registration",
         "state": {
@@ -141,10 +192,17 @@
           "unknown": "Unknown"
         }
       },
-      "firmware": { "name": "Firmware" }
+      "last_event": {
+        "name": "Last event"
+      },
+      "firmware": {
+        "name": "Firmware"
+      }
     },
     "switch": {
-      "dnd": { "name": "Do not disturb" }
+      "dnd": {
+        "name": "Do not disturb"
+      }
     }
   },
   "services": {
@@ -152,29 +210,77 @@
       "name": "Dial",
       "description": "Place a call from a Yealink phone.",
       "fields": {
-        "device_id": { "name": "Phone", "description": "The phone to dial from." },
-        "number": { "name": "Number", "description": "Number or extension to call." },
-        "outgoing_uri": { "name": "Outgoing account", "description": "Optional SIP account URI to call from, e.g. 127@pbx." }
+        "device_id": {
+          "name": "Phone",
+          "description": "The phone to dial from."
+        },
+        "number": {
+          "name": "Number",
+          "description": "Number or extension to call."
+        },
+        "outgoing_uri": {
+          "name": "Outgoing account",
+          "description": "Optional SIP account URI to call from, e.g. 127@pbx."
+        }
       }
     },
     "call_forward": {
       "name": "Call forward",
       "description": "Enable or disable call forwarding on a Yealink phone.",
       "fields": {
-        "device_id": { "name": "Phone", "description": "The phone to change." },
-        "mode": { "name": "Mode", "description": "Which forward to change." },
-        "enabled": { "name": "Enabled", "description": "Turn the forward on or off." },
-        "target": { "name": "Target", "description": "Number to forward to (required when enabling)." },
-        "ring_times": { "name": "Ring times", "description": "Rings before forwarding (no answer mode)." }
+        "device_id": {
+          "name": "Phone",
+          "description": "The phone to change."
+        },
+        "mode": {
+          "name": "Mode",
+          "description": "Which forward to change."
+        },
+        "enabled": {
+          "name": "Enabled",
+          "description": "Turn the forward on or off."
+        },
+        "target": {
+          "name": "Target",
+          "description": "Number to forward to (required when enabling)."
+        },
+        "ring_times": {
+          "name": "Ring times",
+          "description": "Rings before forwarding (no answer mode)."
+        }
       }
     },
     "send_key": {
       "name": "Send key",
       "description": "Send a raw Action URI key (advanced), e.g. VOLUME_UP, OK, F_HOLD.",
       "fields": {
-        "device_id": { "name": "Phone", "description": "The phone to send the key to." },
-        "key": { "name": "Key", "description": "Action URI key value." }
+        "device_id": {
+          "name": "Phone",
+          "description": "The phone to send the key to."
+        },
+        "key": {
+          "name": "Key",
+          "description": "Action URI key value."
+        }
       }
+    }
+  },
+  "issues": {
+    "unreachable": {
+      "title": "{name} is unreachable",
+      "description": "Home Assistant has not been able to reach {name} for over an hour. Check that the phone is powered on and connected to the right network (a Wi-Fi handset may have joined a different network or roamed out of range), and that its IP address has not changed. If it moved, use **Reconfigure** on the integration entry.\n\nThis notice clears itself as soon as the phone answers again."
+    },
+    "blocked": {
+      "title": "{name} refuses remote control",
+      "description": "{name} rejects requests from Home Assistant. This usually means Home Assistant's IP is no longer in the phone's **Features → Remote Control → Action URI Allow IP List** (for example after a factory reset or re-provisioning by your PBX). Add it again on the phone's web page.\n\nThis notice clears itself once the phone accepts requests again."
+    },
+    "push_failed": {
+      "title": "{name} is not sending call events",
+      "description": "The phone's Action URLs do not point at Home Assistant and could not be restored automatically: {reason}.\n\nLive call state, caller ID and missed calls will not update until this is fixed. Check the phone's **Features → Action URL** settings, or whether your PBX auto-provisioning overwrites them. This notice clears itself after the next successful check (hourly, or on restart)."
+    },
+    "push_manual": {
+      "title": "Set up call events on {name} by hand",
+      "description": "{name} does not let Home Assistant change its settings remotely (it accepts the requests but stores nothing; seen on the T21P E2 with firmware 52.84), or your PBX has locked them. Enter the Action URLs once on the phone's web page instead:\n\n1. Open the phone's web page and go to **Features → Action URL**.\n2. Into **Incoming Call**, paste:\n\n   `{url}`\n\n3. Do the same for the other events, replacing `e={probe}` with the event's name: {events}.\n4. Click **Confirm**.\n\nThis URL belongs to {name} only: every phone has its own webhook ID, so do not copy Action URLs from another phone.\n\nHome Assistant checks the phone hourly and on restart; this notice clears itself once the Incoming Call URL is in place."
     }
   }
 }

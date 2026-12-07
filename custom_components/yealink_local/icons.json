@@ -1,0 +1,74 @@
+{
+  "entity": {
+    "button": {
+      "answer": {
+        "default": "mdi:phone"
+      },
+      "hang_up": {
+        "default": "mdi:phone-hangup"
+      },
+      "mute": {
+        "default": "mdi:microphone-off"
+      },
+      "hold": {
+        "default": "mdi:phone-paused"
+      },
+      "volume_up": {
+        "default": "mdi:volume-plus"
+      },
+      "volume_down": {
+        "default": "mdi:volume-minus"
+      }
+    },
+    "binary_sensor": {
+      "ringing": {
+        "default": "mdi:phone-ring"
+      },
+      "in_call": {
+        "default": "mdi:phone-in-talk"
+      },
+      "event_push": {
+        "default": "mdi:webhook"
+      }
+    },
+    "sensor": {
+      "call_state": {
+        "default": "mdi:phone-classic"
+      },
+      "last_caller": {
+        "default": "mdi:phone-incoming"
+      },
+      "last_missed_call": {
+        "default": "mdi:phone-missed"
+      },
+      "call_forward": {
+        "default": "mdi:phone-forward"
+      },
+      "registration": {
+        "default": "mdi:phone-check"
+      },
+      "last_event": {
+        "default": "mdi:message-arrow-left"
+      },
+      "firmware": {
+        "default": "mdi:chip"
+      }
+    },
+    "switch": {
+      "dnd": {
+        "default": "mdi:phone-off"
+      }
+    }
+  },
+  "services": {
+    "dial": {
+      "service": "mdi:phone-dial"
+    },
+    "call_forward": {
+      "service": "mdi:phone-forward"
+    },
+    "send_key": {
+      "service": "mdi:dialpad"
+    }
+  }
+}
