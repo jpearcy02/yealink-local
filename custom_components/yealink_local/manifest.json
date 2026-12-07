@@ -1,6 +1,9 @@
 {
   "domain": "yealink_local",
   "name": "Yealink Local",
+  "categories": [
+    "messaging_notifications.email_sms_calls"
+  ],
   "codeowners": [
     "@jpearcy02"
   ],
