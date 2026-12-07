@@ -1,11 +1,16 @@
 # Yealink Local (Home Assistant custom integration)
 
+[![Tests](https://github.com/jpearcy02/yealink-local/actions/workflows/tests.yml/badge.svg)](https://github.com/jpearcy02/yealink-local/actions/workflows/tests.yml)
+[![Validate](https://github.com/jpearcy02/yealink-local/actions/workflows/validate.yml/badge.svg)](https://github.com/jpearcy02/yealink-local/actions/workflows/validate.yml)
+[![Release](https://img.shields.io/github/v/release/jpearcy02/yealink-local)](https://github.com/jpearcy02/yealink-local/releases)
+
 Local control of Yealink IP phones from Home Assistant: DND, call forward, click-to-dial,
 answer/hang up, mute, hold, reboot, plus **live call state and caller ID** pushed by the phone.
 
-Verified on AX83H / AX86R Wi-Fi handsets (firmware 180.86 / 180.87). Wired T4x/T5x/T2x phones
-with V70+ firmware use the same Action URI (`/servlet`) API; very old firmware falls back to the
-legacy `ConfigManApp.com` / `cgiServer.exx` endpoints (commands only, no status read).
+Verified on AX83H / AX86R Wi-Fi handsets (firmware 180.86 / 180.87), T46S (66.84) and T21P E2
+(52.84). Other wired T4x/T5x/T2x phones with V70+ firmware use the same Action URI (`/servlet`)
+API; very old firmware falls back to the legacy `ConfigManApp.com` / `cgiServer.exx` endpoints
+(commands only, no status read).
 
 ## What you get per phone
 
@@ -102,6 +107,13 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/Scripts/python -m pytest tests/lib -p asy
 
 `tools/` contains the hardware test bench (probe, write test, Action URL listener) used to verify
 behaviour on real phones.
+
+GitHub Actions run the tests, ruff, `hassfest` and the HACS validator on every push.
+
+**Releasing:** bump `version` in `manifest.json` (and `pyproject.toml`), optionally add
+`docs/releases/vX.Y.Z.md`, commit, then push a matching tag (`git tag vX.Y.Z && git push origin
+vX.Y.Z`). The release workflow checks the tag matches the manifest and publishes the GitHub
+release that HACS installs from.
 
 ## License
 
