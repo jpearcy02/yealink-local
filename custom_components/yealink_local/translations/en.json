@@ -296,7 +296,7 @@
         },
         "values": {
           "name": "Values",
-          "description": "Parameter names and values, e.g. {\"features.dnd.enable\": \"1\"}. Values cannot be empty."
+          "description": "Parameter names and values, one 'name: value' per line, e.g. features.dnd.allow: 1. Values cannot be empty."
         }
       }
     }
