@@ -1,0 +1,20 @@
+# Raw hardware probe output (may contain SIP accounts, MACs, phone numbers)
+probe_results/
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Never commit device or HA diagnostics / logs (contain IPs, MACs, names, webhook IDs)
+*DiagnoseInfo*
+*.tar
+*.pcap
+*.log
+config_entry-*.json
+home-assistant*.log*
+.env
+secrets.yaml
+
+# Private working design notes (public summary: docs/hardware-notes.md)
+DESIGN.md

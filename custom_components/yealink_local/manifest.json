@@ -1,0 +1,17 @@
+{
+  "domain": "yealink_local",
+  "name": "Yealink Local",
+  "codeowners": [
+    "@jpearcy02"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "webhook"
+  ],
+  "documentation": "https://github.com/jpearcy02/yealink-local",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/jpearcy02/yealink-local/issues",
+  "requirements": [],
+  "version": "0.1.3"
+}

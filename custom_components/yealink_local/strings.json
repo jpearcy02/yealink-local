@@ -1,0 +1,180 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add a Yealink phone",
+        "description": "Enter the phone's address and web admin login. On the phone's web page, add Home Assistant's IP under Features > Remote Control > Action URI Allow IP List first.",
+        "data": {
+          "host": "Host",
+          "username": "Username",
+          "password": "Password",
+          "use_https": "Use HTTPS",
+          "verify_ssl": "Verify SSL certificate",
+          "api_mode": "API"
+        },
+        "data_description": {
+          "host": "IP address or hostname of the phone.",
+          "use_https": "AX handsets only accept HTTPS.",
+          "verify_ssl": "Phones use self-signed certificates; leave off unless you installed a trusted one.",
+          "api_mode": "Leave on Auto unless detection picks the wrong endpoint."
+        }
+      },
+      "remote_control": {
+        "title": "Allow remote control",
+        "description": "Home Assistant will now briefly toggle Do Not Disturb on {host} to prove it can control the phone.\n\nIf the phone shows **Allow Remote Control?**, press **OK** on the phone, then submit again.",
+        "data": {
+          "skip": "Skip this check"
+        }
+      },
+      "push": {
+        "title": "Live call events",
+        "description": "Detected {model} (firmware {firmware}). Home Assistant can configure the phone to send call events (ringing, answered, missed, DND, ...) to Home Assistant.",
+        "data": {
+          "provision_push": "Configure the phone's Action URLs automatically"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate",
+        "description": "The phone rejected the stored login.",
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not connect to the phone. Check the address and the HTTPS setting.",
+      "invalid_auth": "The phone rejected the username or password.",
+      "blocked": "The phone refused remote control. Add Home Assistant's IP to Features > Remote Control > Action URI Allow IP List on the phone's web page.",
+      "unsupported": "No supported Yealink API was found on this device.",
+      "remote_control_not_confirmed": "The phone ignored the test command. Press OK on the phone's \"Allow Remote Control?\" prompt, then submit again.",
+      "unknown": "Unexpected error."
+    },
+    "abort": {
+      "already_configured": "This phone is already configured.",
+      "reauth_successful": "Re-authentication was successful."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Yealink options",
+        "data": {
+          "provision_push": "Configure the phone's Action URLs automatically",
+          "webhook_base_url": "Home Assistant URL for the phone",
+          "check_source": "Only accept events from the phone's IP",
+          "poll_interval": "Status poll interval (seconds)"
+        },
+        "data_description": {
+          "webhook_base_url": "Base URL the phone uses to reach Home Assistant, e.g. http://192.168.1.10:8123. Leave empty to use Home Assistant's internal URL."
+        }
+      }
+    }
+  },
+  "selector": {
+    "api_mode": {
+      "options": {
+        "auto": "Auto-detect",
+        "servlet": "Action URI (/servlet)",
+        "configmanapp": "Legacy (ConfigManApp.com)",
+        "cgiserver": "Legacy (cgiServer.exx)"
+      }
+    },
+    "forward_mode": {
+      "options": {
+        "always": "Always",
+        "busy": "When busy",
+        "no_answer": "No answer"
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "ringing": { "name": "Ringing" },
+      "in_call": { "name": "In call" }
+    },
+    "button": {
+      "answer": { "name": "Answer" },
+      "hang_up": { "name": "Hang up" },
+      "reboot": { "name": "Reboot" }
+    },
+    "event": {
+      "call": {
+        "name": "Call",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "incoming": "Incoming",
+              "outgoing": "Outgoing",
+              "answered": "Answered",
+              "ended": "Ended",
+              "missed": "Missed",
+              "rejected": "Rejected",
+              "forwarded": "Forwarded"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "call_state": {
+        "name": "Call state",
+        "state": {
+          "idle": "Idle",
+          "off_hook": "Off hook",
+          "ringing": "Ringing",
+          "dialing": "Dialing",
+          "in_call": "In call",
+          "held": "On hold"
+        }
+      },
+      "last_caller": { "name": "Last caller" },
+      "last_missed_call": { "name": "Last missed call" },
+      "call_forward": { "name": "Call forward" },
+      "battery": { "name": "Battery" },
+      "wifi_signal": { "name": "Wi-Fi signal" },
+      "registration": {
+        "name": "Registration",
+        "state": {
+          "registered": "Registered",
+          "unregistered": "Unregistered",
+          "unknown": "Unknown"
+        }
+      },
+      "firmware": { "name": "Firmware" }
+    },
+    "switch": {
+      "dnd": { "name": "Do not disturb" }
+    }
+  },
+  "services": {
+    "dial": {
+      "name": "Dial",
+      "description": "Place a call from a Yealink phone.",
+      "fields": {
+        "device_id": { "name": "Phone", "description": "The phone to dial from." },
+        "number": { "name": "Number", "description": "Number or extension to call." },
+        "outgoing_uri": { "name": "Outgoing account", "description": "Optional SIP account URI to call from, e.g. 127@pbx." }
+      }
+    },
+    "call_forward": {
+      "name": "Call forward",
+      "description": "Enable or disable call forwarding on a Yealink phone.",
+      "fields": {
+        "device_id": { "name": "Phone", "description": "The phone to change." },
+        "mode": { "name": "Mode", "description": "Which forward to change." },
+        "enabled": { "name": "Enabled", "description": "Turn the forward on or off." },
+        "target": { "name": "Target", "description": "Number to forward to (required when enabling)." },
+        "ring_times": { "name": "Ring times", "description": "Rings before forwarding (no answer mode)." }
+      }
+    },
+    "send_key": {
+      "name": "Send key",
+      "description": "Send a raw Action URI key (advanced), e.g. VOLUME_UP, OK, F_HOLD.",
+      "fields": {
+        "device_id": { "name": "Phone", "description": "The phone to send the key to." },
+        "key": { "name": "Key", "description": "Action URI key value." }
+      }
+    }
+  }
+}

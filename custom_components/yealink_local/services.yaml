@@ -1,0 +1,65 @@
+dial:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: yealink_local
+    number:
+      required: true
+      example: "125"
+      selector:
+        text:
+    outgoing_uri:
+      required: false
+      example: "127@pbx.example"
+      selector:
+        text:
+
+call_forward:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: yealink_local
+    mode:
+      required: true
+      default: always
+      selector:
+        select:
+          translation_key: forward_mode
+          options:
+            - always
+            - busy
+            - no_answer
+    enabled:
+      required: true
+      default: true
+      selector:
+        boolean:
+    target:
+      required: false
+      example: "125"
+      selector:
+        text:
+    ring_times:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 20
+          mode: box
+
+send_key:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: yealink_local
+    key:
+      required: true
+      example: "VOLUME_UP"
+      selector:
+        text:
