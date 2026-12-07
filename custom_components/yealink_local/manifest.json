@@ -11,10 +11,30 @@
   "dependencies": [
     "webhook"
   ],
+  "dhcp": [
+    {
+      "registered_devices": true
+    },
+    {
+      "macaddress": "C4FC22*"
+    },
+    {
+      "macaddress": "001565*"
+    },
+    {
+      "macaddress": "805EC0*"
+    },
+    {
+      "macaddress": "249AD8*"
+    },
+    {
+      "macaddress": "44DBD2*"
+    }
+  ],
   "documentation": "https://github.com/jpearcy02/yealink-local",
   "integration_type": "device",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/jpearcy02/yealink-local/issues",
   "requirements": [],
-  "version": "0.2.0"
+  "version": "0.3.0"
 }

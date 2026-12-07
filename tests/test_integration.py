@@ -559,3 +559,201 @@ async def test_last_event_sensor(hass: HomeAssistant, phone, hass_client_no_auth
     state = hass.states.get("sensor.yealink_ax86r_last_event")
     assert state.state not in ("unknown", "unavailable")
     assert state.attributes["event"] == rec["event"]
+
+
+# ---------------------------------------------------------------------------
+# get_config / set_config actions
+# ---------------------------------------------------------------------------
+async def test_get_and_set_config(hass: HomeAssistant, phone):
+    sim, host = phone
+    entry = await setup_entry(hass, host)
+    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, entry.entry_id)})
+
+    result = await hass.services.async_call(
+        DOMAIN, "get_config", {"device_id": device.id, "keys": ["features.dnd.allow"]},
+        blocking=True, return_response=True)
+    assert result == {"values": {"features.dnd.allow": "0"}}
+
+    await hass.services.async_call(
+        DOMAIN, "set_config",
+        {"device_id": device.id, "values": {"features.dnd.allow": True,
+                                             "local_time.ntp_server1": "ntp.example"}},
+        blocking=True)
+    assert sim.config["features.dnd.allow"] == "1"
+    assert sim.config["local_time.ntp_server1"] == "ntp.example"
+    sets = [r for r in sim.requests if "phonecfg=set" in r]
+    assert len(sets) == 2, "one parameter per request"
+
+
+@pytest.mark.parametrize("values", [
+    {"features.dnd.allow": ""},          # the phone ignores empty values
+    {"bad key&x": "1"},                  # would inject into the request
+    {},
+])
+async def test_set_config_rejects_bad_input(hass: HomeAssistant, phone, values):
+    import voluptuous as vol
+
+    sim, host = phone
+    entry = await setup_entry(hass, host)
+    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, entry.entry_id)})
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(
+            DOMAIN, "set_config", {"device_id": device.id, "values": values}, blocking=True)
+    assert not any("phonecfg=set" in r for r in sim.requests)
+
+
+async def test_set_config_on_phone_that_ignores_writes(hass: HomeAssistant, phone):
+    """T21P E2: writes answer 200 but store nothing -> a clear error, not success."""
+    from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+
+    sim, host = phone
+    sim.readonly = True
+    entry = await setup_entry(hass, host, model="T21P_E2")
+    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, entry.entry_id)})
+    call = {"device_id": device.id, "values": {"features.dnd.allow": "1"}}
+
+    with pytest.raises(HomeAssistantError, match="did not store"):
+        await hass.services.async_call(DOMAIN, "set_config", call, blocking=True)
+
+    # Once push provisioning has found out, fail fast without touching the phone.
+    entry.runtime_data.coordinator.config_writes_ignored = True
+    before = len(sim.requests)
+    with pytest.raises(ServiceValidationError, match="ignores remote setting changes"):
+        await hass.services.async_call(DOMAIN, "set_config", call, blocking=True)
+    assert len(sim.requests) == before
+
+
+# ---------------------------------------------------------------------------
+# DHCP discovery
+# ---------------------------------------------------------------------------
+def _dhcp(ip: str, mac: str = "c4fc22000001"):
+    from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
+
+    return DhcpServiceInfo(ip=ip, hostname="yealink-ax86r", macaddress=mac)
+
+
+async def test_dhcp_discovers_new_phone(hass: HomeAssistant, phone):
+    from homeassistant.config_entries import SOURCE_DHCP
+
+    sim, host = phone
+    ip = host.partition(":")[0]
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_DHCP}, data=_dhcp(ip))
+    assert result["type"] is FlowResultType.FORM and result["step_id"] == "user"
+    schema_defaults = {str(k): k.default() for k in result["data_schema"].schema
+                       if callable(getattr(k, "default", None))}
+    assert schema_defaults[CONF_HOST] == ip
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], user_input(host))  # fake phone listens on a port
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"skip": True})
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("custom_components.yealink_local.async_setup_entry", lambda *a: _true())
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_PROVISION_PUSH: False})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    # The user entered host:port, not the discovered address: don't claim the MAC.
+    assert result["result"].unique_id is None and CONF_MAC not in result["data"]
+
+
+async def test_dhcp_discovery_records_mac_when_host_matches(hass: HomeAssistant):
+    from homeassistant.config_entries import SOURCE_DHCP
+
+    from custom_components.yealink_local.config_flow import YealinkConfigFlow
+
+    flow = YealinkConfigFlow()
+    flow.hass = hass
+    flow.context = {"source": SOURCE_DHCP}
+    flow.handler = DOMAIN
+    flow._discovered = {CONF_HOST: "192.0.2.7", CONF_MAC: "c4:fc:22:00:00:01"}
+    flow._data = {**user_input("192.0.2.7")}
+    flow._detection = pyyealink.Detection(
+        transport=pyyealink.TransportType.SERVLET, model="AX86R", title="t",
+        firmware="1", supports_status=False)
+    await flow.async_set_unique_id("c4:fc:22:00:00:01")
+    result = await flow.async_step_push({CONF_PROVISION_PUSH: False})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_MAC] == "c4:fc:22:00:00:01"
+    assert flow.unique_id == "c4:fc:22:00:00:01"
+
+
+async def test_dhcp_updates_moved_phone(hass: HomeAssistant):
+    from homeassistant.config_entries import SOURCE_DHCP
+
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="Yealink AX86R (192.0.2.7)", unique_id="c4:fc:22:00:00:01",
+        data={**user_input("192.0.2.7"), CONF_TRANSPORT: "servlet", CONF_WEBHOOK_ID: WEBHOOK_ID})
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_DHCP}, data=_dhcp("192.0.2.9"))
+    assert result["type"] is FlowResultType.ABORT and result["reason"] == "already_configured"
+    assert entry.data[CONF_HOST] == "192.0.2.9"
+    assert entry.title == "Yealink AX86R (192.0.2.9)"
+
+
+async def test_dhcp_ignores_phone_added_before_mac_known(hass: HomeAssistant):
+    from homeassistant.config_entries import SOURCE_DHCP
+
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="Yealink T46S", unique_id=None,
+        data={**user_input("192.0.2.7"), CONF_TRANSPORT: "servlet", CONF_WEBHOOK_ID: WEBHOOK_ID})
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_DHCP}, data=_dhcp("192.0.2.7", "805ec0000002"))
+    assert result["type"] is FlowResultType.ABORT and result["reason"] == "already_configured"
+
+
+# ---------------------------------------------------------------------------
+# screen camera
+# ---------------------------------------------------------------------------
+async def _enable_camera(hass: HomeAssistant, entry) -> str:
+    from homeassistant.helpers import entity_registry as er
+
+    registry = er.async_get(hass)
+    entity_id = registry.async_get_entity_id("camera", DOMAIN, f"{entry.entry_id}_screen")
+    assert entity_id and registry.async_get(entity_id).disabled_by is not None
+    registry.async_update_entity(entity_id, disabled_by=None)
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    return entity_id
+
+
+@pytest.mark.parametrize(("kind", "model", "mime", "path"), [
+    ("ax", "AX86R", "image/jpeg", "/screencapture"),
+    ("desk", "T21P_E2", "image/bmp", "/servlet?m=mod_action&command=screenshot"),
+])
+async def test_screen_camera(hass: HomeAssistant, phone, kind, model, mime, path):
+    from homeassistant.components.camera import async_get_image
+
+    from custom_components.yealink_local import camera
+
+    sim, host = phone
+    sim.screenshot = kind
+    entry = await setup_entry(hass, host, model=model)
+    entity_id = await _enable_camera(hass, entry)
+
+    image = await async_get_image(hass, entity_id)
+    assert image.content_type == mime and image.content
+    # The working URL is tried first for this phone type and remembered.
+    shots = [r for r in sim.requests if "screen" in r]
+    assert shots == [path]
+
+    # Rapid refreshes reuse the last picture; later ones ask the phone again.
+    await async_get_image(hass, entity_id)
+    assert len([r for r in sim.requests if "screen" in r]) == 1
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(camera, "MIN_FETCH_INTERVAL", 0)
+        await async_get_image(hass, entity_id)
+    assert [r for r in sim.requests if "screen" in r] == [path, path]
+
+
+async def test_screen_camera_without_screenshot_support(hass: HomeAssistant, phone):
+    from homeassistant.components.camera import async_get_image
+    from homeassistant.exceptions import HomeAssistantError
+
+    sim, host = phone
+    sim.screenshot = None
+    entry = await setup_entry(hass, host)
+    entity_id = await _enable_camera(hass, entry)
+    with pytest.raises(HomeAssistantError):
+        await async_get_image(hass, entity_id)

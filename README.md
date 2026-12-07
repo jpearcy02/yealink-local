@@ -25,9 +25,35 @@ API; very old firmware falls back to the legacy `ConfigManApp.com` / `cgiServer.
 | Binary sensor: Ringing, In call | |
 | Binary sensor: Event push | Diagnostic; *Problem* when the phone's Action URLs no longer point at HA and can't be restored |
 | Button: Answer, Hang up, Mute, Hold, Reboot | Mute and Hold toggle; Volume up/down available but disabled by default |
+| Camera: Screen | What the phone's screen shows now. Disabled by default: it shows caller names and wakes battery handsets each time it is viewed |
 | Event: Call | `incoming`, `outgoing`, `answered`, `ended`, `missed`, `rejected`, `forwarded` |
 
-Actions: `yealink_local.dial`, `yealink_local.call_forward`, `yealink_local.send_key`.
+Actions: `yealink_local.dial`, `yealink_local.call_forward`, `yealink_local.send_key`,
+`yealink_local.get_config`, `yealink_local.set_config`.
+
+**Reading and changing phone settings (advanced).** `get_config` returns any parameters from the
+phone's config file. `set_config` writes them one at a time, then reads them back, and fails if
+the phone did not store them. Some phones ignore remote setting changes entirely (T21P E2 on
+52.84 firmware), and the T46S cuts values at `&`. Empty values can't be written.
+
+```yaml
+action: yealink_local.get_config
+data:
+  device_id: <your phone>
+  keys: [features.dnd.allow, local_time.ntp_server1]
+response_variable: cfg   # cfg.values["features.dnd.allow"]
+---
+action: yealink_local.set_config
+data:
+  device_id: <your phone>
+  values:
+    local_time.ntp_server1: pool.ntp.org
+```
+
+**Discovery.** Home Assistant offers phones with a Yealink MAC address when they request an
+address over DHCP. HA only sees DHCP traffic on its own network, so phones on another VLAN still
+have to be added by hand. Once a phone has sent its first call event, HA knows its MAC and
+updates the address by itself if the phone moves to a new IP.
 
 ## Install
 

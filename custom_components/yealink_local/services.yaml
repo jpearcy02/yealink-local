@@ -63,3 +63,30 @@ send_key:
       example: "VOLUME_UP"
       selector:
         text:
+
+get_config:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: yealink_local
+    keys:
+      required: true
+      example: '["features.dnd.enable", "action_url.incoming_call"]'
+      selector:
+        text:
+          multiple: true
+
+set_config:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: yealink_local
+    values:
+      required: true
+      example: '{"features.dnd.enable": "1"}'
+      selector:
+        object:

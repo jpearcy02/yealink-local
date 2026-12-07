@@ -31,6 +31,7 @@ from .webhook import async_register_webhook, async_unregister_webhook
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
     Platform.BUTTON,
+    Platform.CAMERA,
     Platform.EVENT,
     Platform.SENSOR,
     Platform.SWITCH,

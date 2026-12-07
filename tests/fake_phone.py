@@ -29,6 +29,10 @@ T21P_ROOT = (
     '</script>\n</html>'
 )
 
+# Just the file signatures the integration checks, plus filler.
+SCREEN_JPEG = bytes((0xFF, 0xD8, 0xFF, 0xE0)) + b"fake-jpeg"
+SCREEN_BMP = b"BM" + b"fake-bmp"
+
 
 @dataclass
 class PhoneSim:
@@ -43,6 +47,9 @@ class PhoneSim:
     max_value_len: int | None = None  # stored values cut to this length
     split_amp: bool = False  # T21P E2 / T46S V84: set value is split at "&" after decoding
     firmware: str = "180.87.0.15"
+    # Screen capture URL family (verified 2026-12): "ax" = /screencapture (JPEG),
+    # "desk" = /servlet?m=mod_action&command=screenshot (JPEG on T46S, BMP on T21P E2).
+    screenshot: str | None = "ax"
     config: dict[str, str] = field(default_factory=lambda: {
         "features.dnd.enable": "0", "forward.always.enable": "0", "forward.always.target": "",
         "features.dnd.allow": "0", "features.fwd.allow": "0",
@@ -103,6 +110,8 @@ class PhoneSim:
                 if value and not self.readonly:
                     self.config[key] = value[:self.max_value_len]
             return web.Response(text="", content_type="text/plain")   # silent 200 either way
+        if q == "m=mod_action&command=screenshot" and self.screenshot == "desk":
+            return web.Response(body=SCREEN_BMP, content_type="image/bmp")
         if q.startswith("key="):
             key = unquote(q[4:].split("&", 1)[0])
             self.keys.append(key)
@@ -122,6 +131,14 @@ class PhoneSim:
         elif key == "AlwaysFwdOff":
             self.config["forward.always.enable"] = "0"
 
+    async def screencapture(self, request: web.Request) -> web.Response:
+        self.requests.append(request.raw_path)
+        if not self._authed(request):
+            return web.Response(status=401, headers={"WWW-Authenticate": 'Basic realm="Yealink"'})
+        if self.screenshot != "ax":
+            return web.Response(status=404)
+        return web.Response(body=SCREEN_JPEG, content_type="image/jpeg")
+
     async def legacy_handler(self, request: web.Request) -> web.Response:
         self.requests.append(request.raw_path)
         name = "configmanapp" if "ConfigManApp" in request.path else "cgiserver"
@@ -137,6 +154,7 @@ class PhoneSim:
         app = web.Application()
         app.router.add_get("/", self.root)
         app.router.add_get("/servlet", self.servlet)
+        app.router.add_get("/screencapture", self.screencapture)
         app.router.add_get("/cgi-bin/ConfigManApp.com", self.legacy_handler)
         app.router.add_get("/cgi-bin/cgiServer.exx", self.legacy_handler)
         return app

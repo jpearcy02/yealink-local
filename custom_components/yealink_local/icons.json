@@ -58,6 +58,11 @@
       "dnd": {
         "default": "mdi:phone-off"
       }
+    },
+    "camera": {
+      "screen": {
+        "default": "mdi:cellphone-screenshot"
+      }
     }
   },
   "services": {
@@ -69,6 +74,12 @@
     },
     "send_key": {
       "service": "mdi:dialpad"
+    },
+    "get_config": {
+      "service": "mdi:file-cog-outline"
+    },
+    "set_config": {
+      "service": "mdi:file-edit-outline"
     }
   }
 }

@@ -10,6 +10,9 @@ Steps (docs/hardware-notes.md):
    until it is accepted. We toggle DND and read it back to prove control.
 3. ``push``: opt in to auto-provisioning the phone's Action URLs.
 
+Discovery: DHCP (Yealink MAC prefixes) opens ``user`` with the address filled in;
+a known phone (unique_id = MAC, learned from its first push) gets its host updated.
+
 ``reconfigure`` changes the address / login / API of an existing phone;
 ``reauth`` handles a changed password.
 """
@@ -30,6 +33,10 @@ except ImportError:  # pragma: no cover
     _OptionsBase = OptionsFlow  # type: ignore[misc,assignment]
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME, CONF_VERIFY_SSL
 from homeassistant.core import callback
+try:  # HA 2025.1+
+    from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
+except ImportError:  # pragma: no cover
+    from homeassistant.components.dhcp import DhcpServiceInfo  # type: ignore[no-redef]
 from homeassistant.helpers.selector import (
     SelectSelector,
     SelectSelectorConfig,
@@ -44,6 +51,7 @@ from .const import (
     API_MODE_AUTO,
     CONF_API_MODE,
     CONF_CHECK_SOURCE,
+    CONF_MAC,
     CONF_MODEL,
     CONF_POLL_INTERVAL,
     CONF_PROVISION_PUSH,
@@ -68,6 +76,7 @@ from .pyyealink import (
     YealinkConnectionError,
     YealinkError,
     YealinkUnsupportedError,
+    normalize_mac,
 )
 
 API_MODES = [API_MODE_AUTO] + [t.value for t in TransportType]
@@ -111,6 +120,7 @@ class YealinkConfigFlow(ConfigFlow, domain=DOMAIN):
         self._data: dict[str, Any] = {}
         self._detection: Detection | None = None
         self._client: YealinkClient | None = None
+        self._discovered: dict[str, str] = {}  # host / mac from DHCP
 
     @staticmethod
     @callback
@@ -118,6 +128,30 @@ class YealinkConfigFlow(ConfigFlow, domain=DOMAIN):
         return YealinkOptionsFlow()
 
     # ------------------------------------------------------------------
+    async def async_step_dhcp(self, discovery_info: DhcpServiceInfo) -> ConfigFlowResult:
+        mac = normalize_mac(discovery_info.macaddress)
+        ip = discovery_info.ip
+        if not mac:
+            return self.async_abort(reason="not_supported")
+        await self.async_set_unique_id(mac)
+        for entry in self._async_current_entries(include_ignore=False):
+            if entry.unique_id == mac:
+                # Known phone on a new address: keep any ":port" the user entered.
+                old_host = entry.data[CONF_HOST]
+                port = old_host.partition(":")[2]
+                host = f"{ip}:{port}" if port else ip
+                if host != old_host and f"({old_host})" in entry.title:
+                    self.hass.config_entries.async_update_entry(
+                        entry, title=entry.title.replace(f"({old_host})", f"({host})"))
+                self._abort_if_unique_id_configured(updates={CONF_HOST: host})
+        self._abort_if_unique_id_configured()  # ignored entries
+        # Added before its MAC was learned (no push yet): match by address.
+        self._async_abort_entries_match({CONF_HOST: ip})
+        self._discovered = {CONF_HOST: ip, CONF_MAC: mac}
+        name = discovery_info.hostname or ip
+        self.context["title_placeholders"] = {"name": name}
+        return await self.async_step_user()
+
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -136,7 +170,8 @@ class YealinkConfigFlow(ConfigFlow, domain=DOMAIN):
                     return await self.async_step_remote_control()
                 return await self.async_step_push()
         return self.async_show_form(
-            step_id="user", data_schema=_user_schema(user_input or {}), errors=errors)
+            step_id="user", data_schema=_user_schema(user_input or self._discovered),
+            errors=errors)
 
     async def async_step_remote_control(self, user_input: dict[str, Any] | None = None
                                         ) -> ConfigFlowResult:
@@ -178,6 +213,12 @@ class YealinkConfigFlow(ConfigFlow, domain=DOMAIN):
                 CONF_TITLE: det.title,
                 CONF_WEBHOOK_ID: secrets.token_hex(32),
             }
+            if (self._discovered.get(CONF_MAC)
+                    and self._data[CONF_HOST] == self._discovered[CONF_HOST]):
+                data[CONF_MAC] = self._discovered[CONF_MAC]
+            elif self.unique_id:
+                # The user typed a different address than the discovered one.
+                await self.async_set_unique_id(None)
             title = f"Yealink {det.model or 'phone'} ({self._data[CONF_HOST]})"
             return self.async_create_entry(title=title, data=data,
                                            options={CONF_PROVISION_PUSH: provision})

@@ -99,6 +99,21 @@ integration. Not yet verified: `Reboot`, and the mute/hold events.
 The integration sends commands one at a time per phone, at least 250 ms apart. With the
 handsets idle on their chargers, requests take about 150–270 ms.
 
+## Screenshots
+
+Both URLs below are plain authenticated GETs and change nothing on the phone. Neither phone
+family sends a useful `Content-Type`, so the integration identifies the image by its file
+signature.
+
+| Phone | URL | Image |
+|---|---|---|
+| AX83H / AX86R (180.87) | `/screencapture` | JPEG, 240×320 |
+| T46S (66.84) | `/servlet?m=mod_action&command=screenshot` | JPEG, 480×272 |
+| T21P E2 (52.84) | `/servlet?m=mod_action&command=screenshot` | 1-bit BMP, 132×64 |
+
+On each phone, only one of the two URLs returns an image. The integration tries both and
+remembers the one that works.
+
 ## Action URL push (phone → Home Assistant)
 
 - The phone sends a plain-HTTP **GET** to the configured URL. Its User-Agent includes the model,

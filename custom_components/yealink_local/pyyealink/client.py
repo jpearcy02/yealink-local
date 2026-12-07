@@ -37,6 +37,16 @@ JS_REDIRECT_RE = re.compile(r"""window\.location\s*=\s*["'](/[^"'<>\s]*)["']""")
 FORBIDDEN_RE = re.compile(r"remote\s*control\s*forbidden", re.I)
 
 STATUS_PATH = "/servlet?phonecfg=get&accounts=1&dnd=1&fw=1"
+# Screen capture (docs/hardware-notes.md): AX handsets answer the first, T21P E2 /
+# T46S (V84) the second. Both are reads; the working one is remembered per phone.
+SCREENSHOT_PATHS = ("/screencapture", "/servlet?m=mod_action&command=screenshot")
+IMAGE_TYPES = {bytes((0xFF, 0xD8)): "image/jpeg", bytes((0x89,)) + b"PNG": "image/png",
+               b"BM": "image/bmp", b"GIF8": "image/gif"}
+
+
+def image_type(body: bytes) -> str | None:
+    """MIME type from the file signature (phones send no reliable Content-Type)."""
+    return next((t for magic, t in IMAGE_TYPES.items() if body.startswith(magic)), None)
 MAX_PARAMS_PER_GET = 10
 MIN_COMMAND_INTERVAL = 0.25  # seconds between requests to one phone
 
@@ -47,6 +57,7 @@ class _Response:
     text: str
     headers: Mapping[str, str]
     challenges: list[str]
+    body: bytes = b""
 
 
 class YealinkClient:
@@ -76,6 +87,7 @@ class YealinkClient:
         self._last_request = 0.0
         self._digest_challenge: str | None = None
         self._digest_nc = 0
+        self._screenshot_path: str | None = None
 
     # ------------------------------------------------------------------
     # low-level HTTP
@@ -129,12 +141,14 @@ class YealinkClient:
                 ssl=self._verify_ssl,  # False: phones use self-signed certificates
                 timeout=self._timeout,
             ) as resp:
-                text = await resp.text(errors="replace")
+                body = await resp.read()
+                text = body.decode(resp.charset or "utf-8", errors="replace")
                 return _Response(
                     status=resp.status,
                     text=text,
                     headers=dict(resp.headers),
                     challenges=resp.headers.getall("WWW-Authenticate", []),
+                    body=body,
                 )
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as err:
             raise YealinkConnectionError(f"{self.host}: {err!r}") from err
@@ -273,6 +287,26 @@ class YealinkClient:
         wrong = [k for k, v in values.items() if readback.get(k) != v]
         if wrong:
             raise YealinkNotConfirmedError(f"{self.host}: not applied: {', '.join(wrong)}")
+
+    async def get_screenshot(self, prefer_handset: bool = False) -> tuple[bytes, str]:
+        """Return (image bytes, MIME type) of what the phone's screen shows now."""
+        self._require_transport()
+        if self._screenshot_path:
+            paths: tuple[str, ...] = (self._screenshot_path,)
+        else:
+            paths = SCREENSHOT_PATHS if prefer_handset else SCREENSHOT_PATHS[::-1]
+        for path in paths:
+            resp = await self._get(path)
+            if resp.status == 401:
+                raise YealinkAuthError(f"{self.host}: authentication failed")
+            if resp.status == 200 and (mime := image_type(resp.body)):
+                self._screenshot_path = path
+                return resp.body, mime
+            _LOGGER.debug("%s: no image from %s (HTTP %s, %d bytes)",
+                          self.host, path, resp.status, len(resp.body))
+        if self._screenshot_path:
+            raise YealinkError(f"{self.host}: screenshot failed")
+        raise YealinkUnsupportedError(f"{self.host}: no screenshot URL answered with an image")
 
     # ------------------------------------------------------------------
     # commands

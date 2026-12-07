@@ -1,5 +1,6 @@
 {
   "config": {
+    "flow_title": "Yealink {name}",
     "step": {
       "user": {
         "title": "Add a Yealink phone",
@@ -68,7 +69,9 @@
     "abort": {
       "already_configured": "This phone is already configured.",
       "reauth_successful": "Re-authentication was successful.",
-      "reconfigure_successful": "The phone was reconfigured."
+      "reconfigure_successful": "The phone was reconfigured.",
+      "not_supported": "The discovered device is not supported.",
+      "already_in_progress": "Setup of this phone is already in progress."
     }
   },
   "options": {
@@ -203,6 +206,11 @@
       "dnd": {
         "name": "Do not disturb"
       }
+    },
+    "camera": {
+      "screen": {
+        "name": "Screen"
+      }
     }
   },
   "services": {
@@ -261,6 +269,34 @@
         "key": {
           "name": "Key",
           "description": "Action URI key value."
+        }
+      }
+    },
+    "get_config": {
+      "name": "Get config",
+      "description": "Read configuration parameters from a Yealink phone (desk phones and AX handsets on the servlet API). Returns the values as a response.",
+      "fields": {
+        "device_id": {
+          "name": "Phone",
+          "description": "The phone to read from."
+        },
+        "keys": {
+          "name": "Parameters",
+          "description": "Parameter names as in the phone's config file, e.g. features.dnd.enable."
+        }
+      }
+    },
+    "set_config": {
+      "name": "Set config",
+      "description": "Write configuration parameters on a Yealink phone (advanced). Each value is written separately and read back; the action fails if the phone did not store it. Some phones (T21P E2) ignore remote setting changes.",
+      "fields": {
+        "device_id": {
+          "name": "Phone",
+          "description": "The phone to change."
+        },
+        "values": {
+          "name": "Values",
+          "description": "Parameter names and values, e.g. {\"features.dnd.enable\": \"1\"}. Values cannot be empty."
         }
       }
     }
