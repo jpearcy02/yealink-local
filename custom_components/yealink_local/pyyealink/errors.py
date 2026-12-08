@@ -36,3 +36,8 @@ class YealinkNotConfirmedError(YealinkError):
     before the on-phone "Allow Remote Control?" prompt has been confirmed), so
     a 200 response alone is not proof of success.
     """
+
+    def __init__(self, message: str, readback: dict[str, str | None] | None = None) -> None:
+        super().__init__(message)
+        # key -> what the phone reported afterwards (None: not reported at all)
+        self.readback = readback or {}

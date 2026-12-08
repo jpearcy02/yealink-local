@@ -17,6 +17,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_POLL_INTERVAL,
+    CONF_WRITES_IGNORED_FW,
     DEFAULT_POLL_INTERVAL,
     DOMAIN,
     ISSUE_BLOCKED,
@@ -78,11 +79,27 @@ class YealinkCoordinator(DataUpdateCoordinator[PhoneState]):
         # push health (see push.py); None = unknown / not managed by HA
         self.push_problem: bool | None = None
         self.push_lock = asyncio.Lock()
-        # Set when the phone silently ignored every Action URL write: from then on
-        # (until restart) only check, and ask the user to enter the URLs by hand.
-        self.config_writes_ignored = False
         self._last_push_check: float | None = None
         self.unreachable_since: datetime | None = None
+
+    @property
+    def config_writes_ignored(self) -> bool:
+        """The phone silently ignored every Action URL write (on this firmware).
+
+        From then on we only check, and ask the user to enter the URLs by hand.
+        """
+        seen_on = self.config_entry.data.get(CONF_WRITES_IGNORED_FW)
+        if seen_on is None:
+            return False
+        firmware = self.data.firmware if self.data else None
+        return not firmware or not seen_on or firmware == seen_on
+
+    @callback
+    def async_mark_config_writes_ignored(self) -> None:
+        firmware = (self.data.firmware if self.data else None) or ""
+        self.hass.config_entries.async_update_entry(
+            self.config_entry,
+            data={**self.config_entry.data, CONF_WRITES_IGNORED_FW: firmware})
 
     async def _async_update_data(self) -> PhoneState:
         state = self.data or PhoneState()

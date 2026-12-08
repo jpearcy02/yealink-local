@@ -284,9 +284,12 @@ class YealinkClient:
         for key, value in values.items():
             await self.set_config(key, value)
         readback = await self.get_config(values.keys())
-        wrong = [k for k, v in values.items() if readback.get(k) != v]
+        wrong = {k: readback.get(k) for k, v in values.items() if readback.get(k) != v}
         if wrong:
-            raise YealinkNotConfirmedError(f"{self.host}: not applied: {', '.join(wrong)}")
+            details = [f"{k} (phone reports no such setting)" if not got
+                       else f"{k} (phone kept {got!r})" for k, got in wrong.items()]
+            raise YealinkNotConfirmedError(
+                f"{self.host}: not applied: {'; '.join(details)}", readback=wrong)
 
     async def get_screenshot(self, prefer_handset: bool = False) -> tuple[bytes, str]:
         """Return (image bytes, MIME type) of what the phone's screen shows now."""

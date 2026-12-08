@@ -43,6 +43,8 @@ class PhoneSim:
     legacy: str | None = None  # None = AX/servlet; "configmanapp" / "cgiserver" = legacy only
     title: str = "Yealink AX86R Phone"
     readonly: bool = False  # ignore phonecfg=set (e.g. settings locked by provisioning)
+    # Keys silently refused (T46S 66.84 keeps features.dnd.allow while taking action_url.*)
+    readonly_keys: set[str] = field(default_factory=set)
     js_root: bool = False  # T21P E2 52.84: "/" is a script redirect to the login page
     max_value_len: int | None = None  # stored values cut to this length
     split_amp: bool = False  # T21P E2 / T46S V84: set value is split at "&" after decoding
@@ -107,7 +109,7 @@ class PhoneSim:
                 if self.split_amp:
                     body = body.split("&", 1)[0]
                 key, _, value = body.partition("=")
-                if value and not self.readonly:
+                if value and not self.readonly and key not in self.readonly_keys:
                     self.config[key] = value[:self.max_value_len]
             return web.Response(text="", content_type="text/plain")   # silent 200 either way
         if q == "m=mod_action&command=screenshot" and self.screenshot == "desk":

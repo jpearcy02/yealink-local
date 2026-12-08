@@ -612,11 +612,11 @@ async def test_set_config_on_phone_that_ignores_writes(hass: HomeAssistant, phon
     device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, entry.entry_id)})
     call = {"device_id": device.id, "values": {"features.dnd.allow": "1"}}
 
-    with pytest.raises(HomeAssistantError, match="did not store"):
+    with pytest.raises(HomeAssistantError, match="this model ignores remote setting changes"):
         await hass.services.async_call(DOMAIN, "set_config", call, blocking=True)
 
     # Once push provisioning has found out, fail fast without touching the phone.
-    entry.runtime_data.coordinator.config_writes_ignored = True
+    entry.runtime_data.coordinator.async_mark_config_writes_ignored()
     before = len(sim.requests)
     with pytest.raises(ServiceValidationError, match="ignores remote setting changes"):
         await hass.services.async_call(DOMAIN, "set_config", call, blocking=True)
@@ -757,3 +757,44 @@ async def test_screen_camera_without_screenshot_support(hass: HomeAssistant, pho
     entity_id = await _enable_camera(hass, entry)
     with pytest.raises(HomeAssistantError):
         await async_get_image(hass, entity_id)
+
+
+async def test_set_config_explains_each_refused_setting(hass: HomeAssistant, phone):
+    """T46S 66.84 stores Action URLs but keeps features.dnd.allow unchanged."""
+    from homeassistant.exceptions import HomeAssistantError
+
+    sim, host = phone
+    sim.readonly_keys = {"features.dnd.allow", "no.such.setting"}  # unknown: never stored
+    entry = await setup_entry(hass, host, model="T46S")
+    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, entry.entry_id)})
+    with pytest.raises(HomeAssistantError) as err:
+        await hass.services.async_call(
+            DOMAIN, "set_config",
+            {"device_id": device.id, "values": {"features.dnd.allow": "1",
+                                                 "no.such.setting": "1",
+                                                 "local_time.ntp_server2": "ntp.example"}},
+            blocking=True)
+    msg = str(err.value)
+    assert "features.dnd.allow (phone kept '0')" in msg
+    assert "no.such.setting (phone reports no such setting)" in msg
+    assert "ntp_server2" not in msg and sim.config["local_time.ntp_server2"] == "ntp.example"
+    assert "read-only remotely" in msg
+
+
+async def test_writes_ignored_is_remembered_per_firmware(hass: HomeAssistant, phone):
+    """Survives a restart (manual URLs never trigger a re-check); reset by new firmware."""
+    from custom_components.yealink_local.const import CONF_WRITES_IGNORED_FW
+
+    sim, host = phone
+    sim.readonly = True
+    entry = await setup_entry(hass, host, provision=True, model="T21P_E2")
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.data[CONF_WRITES_IGNORED_FW] == sim.firmware
+
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.runtime_data.coordinator.config_writes_ignored
+
+    sim.firmware = "52.84.0.200"
+    await entry.runtime_data.coordinator.async_refresh()
+    assert not entry.runtime_data.coordinator.config_writes_ignored

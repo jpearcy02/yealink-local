@@ -22,6 +22,9 @@ CONF_PROVISIONED_URL: Final = "provisioned_url"
 CONF_REPORTS_METRICS: Final = "reports_handset_metrics"
 # Phone cuts stored values at the first "&" (T21P E2 / T46S V84): use ";" URLs.
 CONF_COMPACT_URLS: Final = "compact_action_urls"
+# Firmware version on which the phone was seen to ignore every config write
+# (T21P E2 52.84). Re-checked after a firmware change.
+CONF_WRITES_IGNORED_FW: Final = "config_writes_ignored_fw"
 
 # options
 CONF_PROVISION_PUSH: Final = "provision_push"

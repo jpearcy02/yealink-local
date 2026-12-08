@@ -166,7 +166,7 @@ async def _check_and_repair(hass: HomeAssistant, entry: YealinkConfigEntry
         # e.g. T21P E2 V84: phonecfg=set answers 200 in every syntax but stores nothing.
         LOGGER.warning("%s ignores remote setting changes; enter its Action URLs on the "
                        "phone's web page (see Settings > Repairs)", entry.title)
-        entry.runtime_data.coordinator.config_writes_ignored = True
+        entry.runtime_data.coordinator.async_mark_config_writes_ignored()
         return manual
     if failed:
         LOGGER.warning("Action URLs not applied on %s for: %s", entry.title, ", ".join(failed))

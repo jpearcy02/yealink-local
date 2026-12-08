@@ -16,7 +16,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 
-from .const import DOMAIN
+from .const import CONF_MODEL, DOMAIN
 from .coordinator import YealinkConfigEntry
 from .pyyealink import (
     ForwardMode,
@@ -146,10 +146,17 @@ def async_setup_services(hass: HomeAssistant) -> None:
         try:
             await runtime.client.set_config_verified(values)
         except YealinkNotConfirmedError as err:
-            raise HomeAssistantError(
-                f"{err}. The phone answered but did not store the value(s): it may ignore "
-                "remote setting changes (T21P E2), cut values at '&' (T46S), reject the "
-                "value, or have the setting locked by auto-provisioning") from err
+            model = (entry.data.get(CONF_MODEL) or "").upper()
+            if model.startswith("T21P") and all(
+                    got is not None for got in err.readback.values()):
+                hint = ("this model ignores remote setting changes (seen on T21P E2 "
+                        "firmware 52.84); change it on the phone's web page")
+            elif any("&" in values[k] for k in err.readback):
+                hint = "some phones (T46S) cut values at '&'"
+            else:
+                hint = ("the phone answered but did not store it: some settings are "
+                        "read-only remotely, or locked by auto-provisioning")
+            raise HomeAssistantError(f"{err}. {hint}") from err
         except (YealinkUnsupportedError, ValueError) as err:
             raise ServiceValidationError(str(err)) from err
         except YealinkError as err:

@@ -15,7 +15,7 @@ If you test another model or firmware, please open an issue with your findings.
 
 Every command the integration sends (`DNDOn`/`DNDOff`, `AlwaysFwdOn`/`AlwaysFwdOff`, `ANSWER`,
 `CALLEND`, dial, `phonecfg` get/set) has been confirmed on the AX handsets, and all four models are in daily use with the
-integration. Not yet verified: `Reboot`, and the mute/hold events.
+integration. `Reboot` and `MUTE` are confirmed too. Not yet verified: `HOLD`.
 
 ## Transport and authentication
 
@@ -76,6 +76,10 @@ integration. Not yet verified: `Reboot`, and the mute/hold events.
   sent as `%26`. An Action URL with a normal `a=1&b=2` query therefore keeps only its first
   parameter. The integration detects this and switches that phone to a compact URL that
   needs no `&`: `…/api/webhook/<id>?e=<event>;mac=$mac;ip=$ip;…;name=$display_remote`.
+- **The T46S (66.84) refuses some settings.** It stores `action_url.*` but silently keeps
+  `features.dnd.allow` unchanged, whether DND is on or off. `local_time.ntp_server2` writes
+  fine. Writing returns 200 either way, so the integration reads every value back and names
+  each setting the phone refused.
 - **The T21P E2 (52.84.0.125) cannot write settings over `/servlet` at all.**
   `phonecfg=set[&k=v]`, `phonecfg=set&k=v` and `phonecfg=set[k=v]` all return `200` with an
   empty HTML page and store nothing. Reading works. Its Action URLs have to be entered on its
