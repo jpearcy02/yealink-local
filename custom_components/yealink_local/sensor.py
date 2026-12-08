@@ -1,4 +1,4 @@
-"""Sensors: call state, last caller, last missed call, battery, Wi-Fi, firmware, forward."""
+"""Sensors: call state, callers, call history, battery, Wi-Fi, firmware, forward."""
 
 from __future__ import annotations
 
@@ -8,18 +8,20 @@ from typing import Any
 
 from homeassistant.components.sensor import (
     RestoreSensor,
+    SensorEntity,
     SensorDeviceClass,
     SensorEntityDescription,
     SensorStateClass,
 )
 from homeassistant.const import PERCENTAGE, SIGNAL_STRENGTH_DECIBELS_MILLIWATT, EntityCategory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import CONF_REPORTS_METRICS, DOMAIN
 from .coordinator import YealinkConfigEntry
 from .entity import YealinkEntity
+from .history import CallHistoryHub, get_hub
 from .push import expects_handset_metrics
 from .pyyealink import CallInfo, CallState, ForwardMode, PhoneState
 
@@ -148,6 +150,35 @@ async def async_setup_entry(hass: HomeAssistant, entry: YealinkConfigEntry,
         YealinkSensor(entry, desc) for desc in SENSORS
         if (not desc.wifi_only or is_wifi_handset) and (not desc.status_only or supports_status)
     )
+    async_add_entities([YealinkCallHistorySensor(entry)])
+    _setup_combined(hass, entry, async_add_entities)
+
+
+@callback
+def _setup_combined(hass: HomeAssistant, entry: YealinkConfigEntry,
+                    async_add_entities: AddConfigEntryEntitiesCallback) -> None:
+    """One combined sensor, hosted by any loaded phone; handed over on unload."""
+    hub = get_hub(hass)
+    hub.adders[entry.entry_id] = async_add_entities
+
+    @callback
+    def forget() -> None:
+        # Runs after this phone's platforms (and the sensor, if it hosted it) unloaded.
+        hub.adders.pop(entry.entry_id, None)
+        if hub.combined_owner != entry.entry_id:
+            return
+        hub.combined_owner = None
+        if hass.is_stopping:
+            return
+        for other, add in hub.adders.items():
+            hub.combined_owner = other
+            add([YealinkCombinedHistorySensor(hub)])
+            return
+
+    entry.async_on_unload(forget)
+    if hub.combined_owner is None:
+        hub.combined_owner = entry.entry_id
+        async_add_entities([YealinkCombinedHistorySensor(hub)])
 
 
 class YealinkSensor(YealinkEntity, RestoreSensor):
@@ -185,3 +216,65 @@ class YealinkSensor(YealinkEntity, RestoreSensor):
         if self._live() is None and self._restored_attrs:
             return self._restored_attrs
         return fn(self.coordinator.data)
+
+
+def _newest(calls: list[dict[str, Any]]) -> str | None:
+    """Who and how, e.g. "Alice · missed" or "To 125 · not answered"."""
+    if not calls:
+        return None
+    call = calls[0]
+    who = call.get("name") or call.get("number") or "Unknown"
+    if call.get("direction") == "outgoing":
+        who = f"To {who}"
+    return f"{who} · {call['result'].replace('_', ' ')}"[:255]
+
+
+class YealinkCallHistorySensor(YealinkEntity, SensorEntity):
+    """State: who the newest call was with. Attribute ``calls``: newest first."""
+    # The list is saved by the integration; keep it out of the recorder database.
+    _unrecorded_attributes = frozenset({"calls"})
+
+    def __init__(self, entry: YealinkConfigEntry) -> None:
+        super().__init__(entry, "call_history")
+        self._history = entry.runtime_data.history
+
+    @property
+    def available(self) -> bool:
+        return True  # history is local; it does not depend on reaching the phone
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self._history.async_add_listener(self.async_write_ha_state))
+
+    @property
+    def native_value(self) -> str | None:
+        return _newest(self._history.history.as_list())
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"calls": self._history.history.as_list()}
+
+
+class YealinkCombinedHistorySensor(SensorEntity):
+    """Calls of every phone, newest first, each with a ``phone`` name."""
+    _attr_has_entity_name = False
+    _attr_name = "Yealink call history"
+    _attr_unique_id = f"{DOMAIN}_combined_call_history"
+    _attr_translation_key = "combined_call_history"
+    _attr_entity_registry_enabled_default = False
+    _attr_should_poll = False
+    _unrecorded_attributes = frozenset({"calls"})
+
+    def __init__(self, hub: CallHistoryHub) -> None:
+        self._hub = hub
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(self._hub.async_add_listener(self.async_write_ha_state))
+
+    @property
+    def native_value(self) -> str | None:
+        return _newest(self._hub.combined())
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"calls": self._hub.combined()}

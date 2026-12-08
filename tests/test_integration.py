@@ -798,3 +798,111 @@ async def test_writes_ignored_is_remembered_per_firmware(hass: HomeAssistant, ph
     sim.firmware = "52.84.0.200"
     await entry.runtime_data.coordinator.async_refresh()
     assert not entry.runtime_data.coordinator.config_writes_ignored
+
+
+# ---------------------------------------------------------------------------
+# call history
+# ---------------------------------------------------------------------------
+async def _replay(hass: HomeAssistant, client, records, webhook_id: str = WEBHOOK_ID) -> None:
+    for rec in records:
+        resp = await client.get(f"/api/webhook/{webhook_id}?{push_query(rec)}",
+                                headers={"User-Agent": rec["user_agent"]})
+        assert resp.status == 200
+    await hass.async_block_till_done()
+
+
+async def test_call_history(hass: HomeAssistant, phone, hass_client_no_auth):
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    from custom_components.yealink_local.history import SAVE_DELAY
+
+    sim, host = phone
+    entry = await setup_entry(hass, host)
+    client = await hass_client_no_auth()
+    state = hass.states.get("sensor.yealink_ax86r_call_history")
+    assert state.state == "unknown" and state.attributes["calls"] == []
+
+    await _replay(hass, client, RECORDED[:7])  # missed call, then the next one ringing
+    calls = hass.states.get("sensor.yealink_ax86r_call_history").attributes["calls"]
+    assert [(c["direction"], c["result"]) for c in calls] == [
+        ("incoming", "ringing"), ("incoming", "missed")]
+
+    await _replay(hass, client, RECORDED[7:21])
+    state = hass.states.get("sensor.yealink_ax86r_call_history")
+    calls = state.attributes["calls"]
+    assert [(c["direction"], c["result"]) for c in calls] == [
+        ("outgoing", "answered"), ("incoming", "answered"), ("incoming", "missed")]
+    assert state.state == f"To {calls[0]['name']} · answered"  # name wins over number
+    assert hass.states.get("sensor.yealink_ax86r_call_history").attributes["calls"][2][
+        "result"] == "missed"
+
+    # Saved to disk and back after a restart of the integration.
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=SAVE_DELAY + 1))
+    await hass.async_block_till_done()
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    restored = hass.states.get("sensor.yealink_ax86r_call_history").attributes["calls"]
+    assert restored == calls
+
+
+async def test_call_history_size_option(hass: HomeAssistant, phone, hass_client_no_auth):
+    from custom_components.yealink_local.const import CONF_HISTORY_SIZE
+
+    sim, host = phone
+    entry = await setup_entry(hass, host)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_PROVISION_PUSH: False, "check_source": True,
+                            "poll_interval": 60, CONF_HISTORY_SIZE: 2})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    client = await hass_client_no_auth()
+    await _replay(hass, client, RECORDED)
+    calls = hass.states.get("sensor.yealink_ax86r_call_history").attributes["calls"]
+    assert [c["direction"] for c in calls] == ["outgoing", "incoming"]
+
+
+async def test_combined_call_history(hass: HomeAssistant, phone, hass_client_no_auth):
+    from homeassistant.helpers import entity_registry as er
+
+    sim, host = phone
+    first = await setup_entry(hass, host)
+    second_hook = "b" * 64
+    second = MockConfigEntry(
+        domain=DOMAIN, title="Yealink T46S", unique_id=None,
+        data={**user_input(host), CONF_TRANSPORT: "servlet", CONF_MODEL: "T46S",
+              CONF_WEBHOOK_ID: second_hook},
+        options={CONF_PROVISION_PUSH: False})
+    second.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(second.entry_id)
+    await hass.async_block_till_done()
+
+    registry = er.async_get(hass)
+    combined = registry.async_get_entity_id(
+        "sensor", DOMAIN, f"{DOMAIN}_combined_call_history")
+    assert combined and registry.async_get(combined).disabled_by is not None
+    registry.async_update_entity(combined, disabled_by=None)
+    await hass.config_entries.async_reload(first.entry_id)
+    await hass.async_block_till_done()
+
+    client = await hass_client_no_auth()
+    await _replay(hass, client, RECORDED[:5])  # missed call on the first phone
+    other_mac = [json.loads(json.dumps(r).replace("c4:fc:22:00:00:01", "00:15:65:00:00:02"))
+                 for r in RECORDED[15:21]]
+    await _replay(hass, client, other_mac, second_hook)  # outgoing on the second
+    assert hass.states.get(combined).state.startswith("To ")
+    calls = hass.states.get(combined).attributes["calls"]
+    assert [(c["phone"], c["direction"]) for c in calls] == [
+        ("Yealink T46S", "outgoing"), ("Yealink AX86R", "incoming")]
+
+    # Unloading the phone that hosts it hands it over; it keeps working.
+    owner = registry.async_get(combined).config_entry_id
+    other = second if owner == first.entry_id else first
+    await hass.config_entries.async_unload(owner)
+    await hass.async_block_till_done()
+    assert registry.async_get(combined).config_entry_id == other.entry_id
+    calls = hass.states.get(combined).attributes["calls"]
+    assert [c["phone"] for c in calls] == [other.title]

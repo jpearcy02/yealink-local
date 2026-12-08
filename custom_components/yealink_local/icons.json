@@ -52,6 +52,12 @@
       },
       "firmware": {
         "default": "mdi:chip"
+      },
+      "call_history": {
+        "default": "mdi:phone-log"
+      },
+      "combined_call_history": {
+        "default": "mdi:phone-log"
       }
     },
     "switch": {

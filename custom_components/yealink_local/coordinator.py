@@ -8,6 +8,7 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
@@ -48,6 +49,7 @@ class YealinkRuntimeData:
     client: YealinkClient
     coordinator: YealinkCoordinator
     webhook_id: str
+    history: Any = None  # history.CallHistoryManager (import cycle)
 
 
 type YealinkConfigEntry = ConfigEntry[YealinkRuntimeData]

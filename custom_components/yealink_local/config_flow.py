@@ -51,6 +51,7 @@ from .const import (
     API_MODE_AUTO,
     CONF_API_MODE,
     CONF_CHECK_SOURCE,
+    CONF_HISTORY_SIZE,
     CONF_MAC,
     CONF_MODEL,
     CONF_POLL_INTERVAL,
@@ -61,10 +62,12 @@ from .const import (
     CONF_USE_HTTPS,
     CONF_WEBHOOK_BASE_URL,
     CONF_WEBHOOK_ID,
+    DEFAULT_HISTORY_SIZE,
     DEFAULT_POLL_INTERVAL,
     DEFAULT_USERNAME,
     DOMAIN,
     LOGGER,
+    MAX_HISTORY_SIZE,
     MIN_POLL_INTERVAL,
 )
 from .pyyealink import (
@@ -328,5 +331,8 @@ class YealinkOptionsFlow(_OptionsBase):
             vol.Required(CONF_POLL_INTERVAL,
                          default=opts.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL)):
                 vol.All(vol.Coerce(int), vol.Range(min=MIN_POLL_INTERVAL, max=3600)),
+            vol.Required(CONF_HISTORY_SIZE,
+                         default=opts.get(CONF_HISTORY_SIZE, DEFAULT_HISTORY_SIZE)):
+                vol.All(vol.Coerce(int), vol.Range(min=1, max=MAX_HISTORY_SIZE)),
         })
         return self.async_show_form(step_id="init", data_schema=schema)

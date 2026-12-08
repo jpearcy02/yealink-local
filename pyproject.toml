@@ -1,6 +1,6 @@
 [project]
 name = "yealink-local"
-version = "0.3.1"
+version = "0.4.0"
 description = "Home Assistant custom integration for Yealink IP phones (local Action URI / Action URL)"
 requires-python = ">=3.13"
 

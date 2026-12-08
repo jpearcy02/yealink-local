@@ -82,10 +82,12 @@
           "provision_push": "Configure the phone's Action URLs automatically",
           "webhook_base_url": "Home Assistant URL for the phone",
           "check_source": "Only accept events from the phone's IP",
-          "poll_interval": "Status poll interval (seconds)"
+          "poll_interval": "Status poll interval (seconds)",
+          "history_size": "Calls kept in the call history"
         },
         "data_description": {
-          "webhook_base_url": "Base URL the phone uses to reach Home Assistant, e.g. http://192.168.1.10:8123. Leave empty to use Home Assistant's internal URL."
+          "webhook_base_url": "Base URL the phone uses to reach Home Assistant, e.g. http://192.168.1.10:8123. Leave empty to use Home Assistant's internal URL.",
+          "history_size": "Per phone, 1 to 50. The combined history keeps as many calls as the largest phone setting."
         }
       }
     }
@@ -200,6 +202,12 @@
       },
       "firmware": {
         "name": "Firmware"
+      },
+      "call_history": {
+        "name": "Call history"
+      },
+      "combined_call_history": {
+        "name": "Yealink call history"
       }
     },
     "switch": {

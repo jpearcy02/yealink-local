@@ -31,12 +31,15 @@ CONF_PROVISION_PUSH: Final = "provision_push"
 CONF_WEBHOOK_BASE_URL: Final = "webhook_base_url"
 CONF_POLL_INTERVAL: Final = "poll_interval"
 CONF_CHECK_SOURCE: Final = "check_source"
+CONF_HISTORY_SIZE: Final = "history_size"
 
 API_MODE_AUTO: Final = "auto"
 
 DEFAULT_USERNAME: Final = "admin"
 DEFAULT_POLL_INTERVAL: Final = 60  # seconds; status read is ~200 ms
 MIN_POLL_INTERVAL: Final = 15
+DEFAULT_HISTORY_SIZE: Final = 20  # calls kept per phone
+MAX_HISTORY_SIZE: Final = 50
 MAX_RECENT_EVENTS: Final = 20
 # How often to confirm the phone still sends events to us (one config read).
 PUSH_CHECK_INTERVAL: Final = timedelta(hours=1)

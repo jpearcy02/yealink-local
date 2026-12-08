@@ -36,5 +36,5 @@
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/jpearcy02/yealink-local/issues",
   "requirements": [],
-  "version": "0.3.1"
+  "version": "0.4.0"
 }

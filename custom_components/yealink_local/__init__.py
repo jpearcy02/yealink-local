@@ -16,13 +16,16 @@ from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.typing import ConfigType
 
 from .const import (
+    CONF_HISTORY_SIZE,
     CONF_TRANSPORT,
     CONF_USE_HTTPS,
     CONF_WEBHOOK_ID,
+    DEFAULT_HISTORY_SIZE,
     DOMAIN,
     LOGGER,
 )
 from .coordinator import YealinkConfigEntry, YealinkCoordinator, YealinkRuntimeData
+from .history import CallHistoryManager, async_remove_history
 from .push import async_clear_issues
 from .pyyealink import TransportType, YealinkClient
 from .services import async_setup_services
@@ -69,7 +72,12 @@ def create_client(hass: HomeAssistant, data: dict) -> YealinkClient:
 async def async_setup_entry(hass: HomeAssistant, entry: YealinkConfigEntry) -> bool:
     client = create_client(hass, dict(entry.data))
     coordinator = YealinkCoordinator(hass, entry, client)
-    entry.runtime_data = YealinkRuntimeData(client, coordinator, entry.data[CONF_WEBHOOK_ID])
+    history = CallHistoryManager(
+        hass, entry.entry_id, entry.options.get(CONF_HISTORY_SIZE, DEFAULT_HISTORY_SIZE))
+    await history.async_load()
+    entry.runtime_data = YealinkRuntimeData(client, coordinator, entry.data[CONF_WEBHOOK_ID],
+                                            history)
+    entry.async_on_unload(history.async_start(coordinator))
 
     # A sleeping/offline handset must not block setup once it is configured:
     # push events will bring it to life. Only auth failures are fatal.
@@ -91,8 +99,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: YealinkConfigEntry) -> b
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: YealinkConfigEntry) -> bool:
+    await entry.runtime_data.history.async_flush()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: YealinkConfigEntry) -> None:
     async_clear_issues(hass, entry)
+    await async_remove_history(hass, entry.entry_id)

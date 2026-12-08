@@ -25,6 +25,8 @@ API; very old firmware falls back to the legacy `ConfigManApp.com` / `cgiServer.
 | Binary sensor: Ringing, In call | |
 | Binary sensor: Event push | Diagnostic; *Problem* when the phone's Action URLs no longer point at HA and can't be restored |
 | Button: Answer, Hang up, Mute, Hold, Reboot | Mute and Hold toggle; Volume up/down available but disabled by default |
+| Sensor: Call history | Who the latest call was with, e.g. `Alice · missed` or `To 125 · answered`; the last 20 calls (adjustable in options) in the `calls` attribute, kept across restarts |
+| Sensor: Yealink call history | All phones combined, with a `phone` field. One for the whole integration, disabled by default |
 | Camera: Screen | What the phone's screen shows now. Disabled by default: it shows caller names and wakes battery handsets each time it is viewed |
 | Event: Call | `incoming`, `outgoing`, `answered`, `ended`, `missed`, `rejected`, `forwarded` |
 
@@ -49,6 +51,26 @@ data:
   values:
     local_time.ntp_server1: pool.ntp.org
 ```
+
+**Call history.** Each call in the `calls` attribute (newest first) has `started`,
+`direction` (`incoming`/`outgoing`), `result`, `name`, `number` and `duration` (talk time in
+seconds). `result` is one of:
+- **Finished calls:** `answered`, `missed`, `rejected`, `forwarded`, `not_answered` (an
+  outgoing call nobody picked up) or `cancelled` (stopped ringing without a missed-call event).
+- **Calls still in progress:** `ringing`, `dialing` or `in_call`.
+
+A Markdown card that lists them:
+
+```yaml
+type: markdown
+title: Recent calls
+content: |
+  {% for c in state_attr('sensor.yealink_ax86r_call_history', 'calls') or [] %}
+  - {{ as_timestamp(c.started) | timestamp_custom('%a %H:%M') }} · {{ '📞' if c.direction == 'outgoing' else ('❌' if c.result == 'missed' else '📲') }} **{{ c.name or c.number or 'Unknown' }}** {{ c.result | replace('_', ' ') }}{% if c.duration %} ({{ c.duration // 60 }}:{{ '%02d' % (c.duration % 60) }}){% endif %}
+  {% endfor %}
+```
+
+For all phones, use `sensor.yealink_call_history` and add `{{ c.phone }}`.
 
 **Discovery.** Home Assistant offers phones with a Yealink MAC address when they request an
 address over DHCP. HA only sees DHCP traffic on its own network, so phones on another VLAN still

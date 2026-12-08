@@ -26,6 +26,7 @@ from .events import (
     normalize_mac,
     parse_push,
 )
+from .history import CallHistory, CallRecord
 from .models import (
     Command,
     Detection,
@@ -36,7 +37,7 @@ from .models import (
 )
 
 __all__ = [
-    "DEFAULT_EVENTS", "CallEventType", "CallInfo", "CallState", "Command", "Detection",
+    "DEFAULT_EVENTS", "CallEventType", "CallHistory", "CallInfo", "CallRecord", "CallState", "Command", "Detection",
     "ForwardMode", "ForwardState", "PhoneState", "PhoneStatus", "PushEvent", "TransportType",
     "YealinkAuthError", "YealinkBlockedError", "YealinkClient", "YealinkConnectionError",
     "YealinkError", "YealinkNotConfirmedError", "YealinkUnsupportedError", "apply_event",
